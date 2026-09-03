@@ -988,6 +988,9 @@ Section McpProtocol.
       (finalized_vector : ProposalVectorT)
   | MOutputLog
       (current_log : McpLogT)
+  (** A recovered fast-path vector emitted before local certificate
+      aggregation.  Its [2f+1] matching votes already suffice to construct the
+      full fast commit certificate, so it is not based on a weaker quorum. *)
   | MOutputSpeculative
       (speculative_vector : ProposalVectorT)
   | MOutputOpened
@@ -2239,35 +2242,37 @@ Section McpProtocol.
       votes.
 
   (**
-    Whether the locally accepted fast commit votes contain [f+1] distinct
+    Whether the locally accepted fast commit votes contain [2f+1] distinct
     registered signers for one fixed entry vector.  Each matching valid vote
     represents one usable slot-key share through
-    [usable_fast_commit_vote_share].
-    The ordinary commit certificate still requires [2f+1] votes.
+    [usable_fast_commit_vote_share].  The threshold is the same as the fast
+    commit-certificate threshold, so plaintext is not exposed on a weaker
+    quorum.
   *)
   Definition fast_commit_share_quorum_reached
       (s : SlotT) (entries : list Entry)
       (votes : list CommitVoteRecord) : bool :=
     bool_decide
-      (mcp_fallback_qc_size <=
+      (mcp_quorum_size <=
        length
          (List.filter
-            (fun vote =>
-               validator_member (commit_vote_voter vote) &&
-               bool_decide (commit_vote_slot vote = s) &&
-               bool_decide (commit_vote_entries vote = entries) &&
-               valid_commit_vote (commit_vote_voter vote) vote &&
-               bool_decide
-                 (commit_vote_share vote =
-                  decrypt_share
-                    (commit_vote_voter vote) (commit_vote_slot vote)))
-            votes)).
+            (fun voter =>
+               existsb
+                 (fun vote =>
+                    bool_decide (commit_vote_voter vote = voter) &&
+                    bool_decide (commit_vote_slot vote = s) &&
+                    bool_decide (commit_vote_entries vote = entries) &&
+                    valid_commit_vote voter vote &&
+                    bool_decide
+                      (commit_vote_share vote = decrypt_share voter s))
+                 votes)
+            validators)).
 
   (**
-    Produce the paper's speculative result only after both prerequisites are
-    present locally: a valid fast meta-block fixes every entry, and [f+1]
-    valid fast commit votes release enough distinct slot-key shares to recover
-    the encrypted proposals.
+    Recover the fast-path plaintext only once the same [2f+1] matching commit
+    votes already suffice to construct a full fast commit certificate.  The
+    output may precede local certificate aggregation, but not the supporting
+    quorum and therefore not by a guaranteed communication round.
   *)
   Definition speculative_fast_output_if_ready
       (s : SlotT) (mb : MetaBlock) (slot_state : McpSlotState)
@@ -2281,10 +2286,9 @@ Section McpProtocol.
     else [].
 
   (**
-    A commit-vote delivery triggers speculative recovery exactly when it is
-    the delivery that first raises a matching share count to [f+1].  If the
-    shares arrived before the fast meta-block, the first fast-meta-block
-    transition performs the symmetric check in [process_fast_metablock].
+    A commit-vote delivery triggers fast-path recovery exactly when it first
+    raises the matching share count to [2f+1].  If the votes arrived before the
+    fast meta-block, [process_fast_metablock] performs the symmetric check.
   *)
   Definition speculative_fast_output_on_new_share_quorum
       (s : SlotT) (entries : list Entry)

@@ -179,10 +179,16 @@
     static validator/schedule configuration and the stated cryptography, data
     availability, ACS, and MVBA interfaces.  It also proves
     [cadence_initialized_honest_fast_share_release_causal] and
-    [cadence_initialized_honest_fallback_share_release_causal]: honest
-    decryption shares are emitted only after a complete fast meta-block or a
-    certified MVBA decision, respectively, has fixed the slot's entry vector.
-    These causal results use no clock or network assumptions.
+    [cadence_initialized_honest_fallback_share_release_causal]: each honest
+    decryption share is carried by a commit vote caused by a complete valid
+    fast meta-block or a certified MVBA decision, respectively.  The threshold
+    theorem [cadence_share_reconstruction_threshold_fixes_protocol_path] then
+    proves that [2f+1] distinct available shares imply either a certified MVBA
+    decision already exists or at least [f+1] honest fast-share owners exclude
+    every safe fallback-path quorum.  These causal results use no clock or
+    network assumptions.  Computational secrecy below [2f+1] shares remains a
+    threshold-encryption-library property rather than a theorem of this
+    deterministic transition system.
 
   - [monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs] proves
     [cadence_public_liveness_target_holds] and the combined

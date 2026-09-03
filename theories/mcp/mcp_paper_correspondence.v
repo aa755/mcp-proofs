@@ -420,10 +420,16 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   The current verified bundle covers MCP safety and finite-observation
   liveness for the executable Chorus model and the finite composed
   ACS/median-Conductor replay boundary under explicit module/network
-  contracts.  It does not yet claim the paper's censorship-resistance or hiding
-  properties.  It also does not yet replace the finite replay/full-target
-  bridge with a single coinductive infinite distributed wrapper that runs ACS,
-  Conductor, Chorus, DA, and MVBA as one semantics.
+  contracts.  For hiding, the deterministic protocol side is now captured by
+  [cadence_share_reconstruction_threshold_fixes_protocol_path]: reconstructing
+  from [2f+1] distinct shares implies either a certified MVBA decision or an
+  honest fast-path blocking set that excludes fallback.  The cryptographic
+  indistinguishability claim below that threshold remains the external TIBE
+  contract; this development does not define a probabilistic game or prove
+  computational secrecy.  Censorship resistance is also not yet claimed.  The
+  development does not yet replace the finite replay/full-target bridge with a
+  single coinductive infinite distributed wrapper that runs ACS, Conductor,
+  Chorus, DA, and MVBA as one semantics.
 
   Counterexamples that were found while shaping the statements are recorded in
   [mcp_counterexample_audit].  That audit is part of the compiled Coq

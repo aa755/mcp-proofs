@@ -5,7 +5,11 @@
   safety adapter represented by abstract certificate-agreement hypotheses.
   It starts with finite-validator quorum intersection, then connects the
   concrete certificate verifiers to signatures produced by the timed Cadence
-  handlers.  The final theorem proves [cadence_public_safety_target].
+  handlers.  The final theorem proves [cadence_public_safety_target].  The file
+  also proves [cadence_share_reconstruction_threshold_fixes_protocol_path],
+  the deterministic threshold-crossing argument used by the hiding proof: an
+  available decryption quorum follows either a certified MVBA decision or an
+  honest fast-path blocking set.
 *)
 
 From Stdlib Require Import Lia List Program.Equality.
@@ -73,6 +77,143 @@ Section CadenceQuorumIntersection.
       (Nat.mod_upper_bound (2 * length validators) 3 Hthree_nonzero)
       as Hmod2.
     lia.
+  Qed.
+
+  Lemma cadence_blocking_set_quorum_arithmetic :
+    length validators <
+      mcp_fallback_qc_size validators + mcp_quorum_size validators.
+  Proof.
+    unfold mcp_fallback_qc_size, mcp_quorum_size.
+    pose proof (Nat.div_mod (length validators) 3) as Hdiv.
+    pose proof (Nat.div_mod (2 * length validators) 3) as Hdiv2.
+    assert (Hthree_nonzero : 3 <> 0) by lia.
+    specialize (Hdiv Hthree_nonzero).
+    specialize (Hdiv2 Hthree_nonzero).
+    pose proof
+      (Nat.mod_upper_bound (length validators) 3 Hthree_nonzero)
+      as Hmod.
+    pose proof
+      (Nat.mod_upper_bound (2 * length validators) 3 Hthree_nonzero)
+      as Hmod2.
+    lia.
+  Qed.
+
+  Lemma cadence_honest_share_threshold_arithmetic :
+    mcp_fallback_qc_size validators + length validators / 3 <=
+      mcp_quorum_size validators.
+  Proof.
+    unfold mcp_fallback_qc_size, mcp_quorum_size.
+    pose proof (Nat.div_mod (length validators) 3) as Hdiv.
+    pose proof (Nat.div_mod (2 * length validators) 3) as Hdiv2.
+    assert (Hthree_nonzero : 3 <> 0) by lia.
+    specialize (Hdiv Hthree_nonzero).
+    specialize (Hdiv2 Hthree_nonzero).
+    pose proof
+      (Nat.mod_upper_bound (length validators) 3 Hthree_nonzero)
+      as Hmod.
+    pose proof
+      (Nat.mod_upper_bound (2 * length validators) 3 Hthree_nonzero)
+      as Hmod2.
+    lia.
+  Qed.
+
+  Lemma cadence_blocking_set_intersects_quorum
+      (blocking quorum : list Validator) :
+    List.NoDup blocking ->
+    List.NoDup quorum ->
+    incl blocking validators ->
+    incl quorum validators ->
+    mcp_fallback_qc_size validators <= length blocking ->
+    mcp_quorum_size validators <= length quorum ->
+    exists v, In v blocking /\ In v quorum.
+  Proof.
+    intros Hblocking_nodup Hquorum_nodup
+      Hblocking_in Hquorum_in Hblocking_size Hquorum_size.
+    destruct
+      (existsb
+         (fun v =>
+            existsb
+              (fun candidate => bool_decide (candidate = v)) blocking)
+         quorum)
+      eqn:Hoverlap.
+    {
+      apply List.existsb_exists in Hoverlap.
+      destruct Hoverlap as [v [Hv_quorum Hv_blocking]].
+      apply List.existsb_exists in Hv_blocking.
+      destruct Hv_blocking as [candidate [Hcandidate Hcandidate_eq]].
+      apply bool_decide_eq_true_1 in Hcandidate_eq.
+      subst candidate.
+      exists v.
+      split; assumption.
+    }
+    {
+      assert
+        (Hdisjoint : forall v, In v blocking -> ~ In v quorum).
+      {
+        intros v Hv_blocking Hv_quorum.
+        assert
+          (Hin_blocking :
+            existsb
+              (fun candidate => bool_decide (candidate = v)) blocking = true).
+        {
+          apply List.existsb_exists.
+          exists v.
+          split.
+          {
+            exact Hv_blocking.
+          }
+          {
+            apply bool_decide_eq_true_2.
+            reflexivity.
+          }
+        }
+        assert
+          (Hin_quorum :
+            existsb
+              (fun candidate =>
+                 existsb
+                   (fun member => bool_decide (member = candidate)) blocking)
+              quorum = true).
+        {
+          apply List.existsb_exists.
+          exists v.
+          split; assumption.
+        }
+        congruence.
+      }
+      assert (Hcombined_nodup : List.NoDup (blocking ++ quorum)).
+      {
+        apply List.NoDup_app.
+        {
+          exact Hblocking_nodup.
+        }
+        {
+          exact Hquorum_nodup.
+        }
+        {
+          exact Hdisjoint.
+        }
+      }
+      assert (Hcombined_in : incl (blocking ++ quorum) validators).
+      {
+        intros v Hv.
+        apply List.in_app_iff in Hv as [Hv | Hv].
+        {
+          apply Hblocking_in.
+          exact Hv.
+        }
+        {
+          apply Hquorum_in.
+          exact Hv.
+        }
+      }
+      pose proof
+        (List.NoDup_incl_length Hcombined_nodup Hcombined_in)
+        as Hcombined_length.
+      rewrite List.length_app in Hcombined_length.
+      pose proof cadence_blocking_set_quorum_arithmetic as Harithmetic.
+      lia.
+    }
   Qed.
 
   Theorem cadence_quorum_intersection_contains_honest
@@ -20895,10 +21036,10 @@ Section CadenceConcreteSafety.
 
     If an honest validator emits a fast commit vote in an initialized timed
     execution, that same handler event also emits the complete fast meta-block
-    whose valid certificates fix every proposal entry.  The vote carries
-    exactly the validator's canonical share for that slot.  Consequently no
-    clock-skew or packet-order assumption is needed: eligibility is fixed by
-    protocol evidence before the handler releases the share.
+    that caused the vote.  The vote carries exactly the validator's canonical
+    share for that slot.  This per-release theorem does not by itself establish
+    agreement with other fast meta-blocks or exclude fallback; those facts are
+    combined at the reconstruction threshold below.
   *)
   Theorem cadence_initialized_honest_fast_share_release_causal
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
@@ -31631,6 +31772,331 @@ Section CadenceConcreteSafety.
     repeat split; assumption.
   Qed.
 
+  (**
+    A slot-key share available to the adversary.  Byzantine validators' shares
+    are available from the start.  An honest validator's share becomes
+    available only through an actual fast- or fallback-commit packet emitted
+    by that validator in the timed execution.
+
+    This is deliberately a protocol-level availability model.  The
+    computational statement that fewer than [2f+1] shares hide the plaintext
+    remains the contract of the threshold-encryption primitive.
+  *)
+  Inductive cadence_share_release : Type :=
+  | CadenceByzantineShare
+      (release_owner : Validator)
+  | CadenceFastShare
+      (release_event : CadenceConcreteEventT)
+      (release_packet : CadenceConcretePacketT)
+      (release_vote : CommitVoteRecordT)
+  | CadenceFallbackShare
+      (release_event : CadenceConcreteEventT)
+      (release_packet : CadenceConcretePacketT)
+      (release_vote : FallbackCommitVoteRecordT).
+
+  Definition cadence_share_release_owner
+      (release : cadence_share_release) : Validator :=
+    match release with
+    | CadenceByzantineShare owner => owner
+    | CadenceFastShare _ packet _ => tp_sender packet
+    | CadenceFallbackShare _ packet _ => tp_sender packet
+    end.
+
+  Definition cadence_share_release_is_fallback
+      (release : cadence_share_release) : bool :=
+    match release with
+    | CadenceFallbackShare _ _ _ => true
+    | _ => false
+    end.
+
+  (**
+    Evidence that one listed share is genuinely available for slot [s].
+    Honest releases name the exact trace event and packet carrying the
+    validator's canonical slot share.  The packet-body conditions prevent a
+    bare share value from being postulated independently of the handlers.
+  *)
+  Definition cadence_share_release_valid
+      (tr : list CadenceConcreteEventT) (s : SlotT)
+      (release : cadence_share_release) : Prop :=
+    In (cadence_share_release_owner release) validators /\
+    match release with
+    | CadenceByzantineShare owner =>
+        node_is_honest owner = false
+    | CadenceFastShare ev packet vote =>
+        node_is_honest (tp_sender packet) = true /\
+        In ev tr /\
+        In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+        tp_body packet = CMsgChorus (MMsgCommitVote vote) /\
+        commit_vote_slot vote = s /\
+        commit_vote_share vote =
+          decrypt_share (commit_vote_voter vote) s
+    | CadenceFallbackShare ev packet vote =>
+        node_is_honest (tp_sender packet) = true /\
+        In ev tr /\
+        In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+        tp_body packet = CMsgChorus (MMsgFallbackCommitVote vote) /\
+        fallback_commit_vote_slot vote = s /\
+        fallback_commit_vote_share vote =
+          decrypt_share (fallback_commit_vote_voter vote) s
+    end.
+
+  (**
+    The adversary has enough distinct validator shares to reconstruct slot
+    [s].  Distinctness is by share owner, not by packet or list position, so
+    replaying a share does not increase the count.
+  *)
+  Definition cadence_share_reconstruction_threshold
+      (tr : list CadenceConcreteEventT) (s : SlotT)
+      (releases : list cadence_share_release) : Prop :=
+    mcp_quorum_size validators <= length releases /\
+    List.NoDup (List.map cadence_share_release_owner releases) /\
+    Forall (cadence_share_release_valid tr s) releases.
+
+  (**
+    Handler-derived cause of a fast-path honest share release.  Besides the
+    canonical share, the same event carries a valid complete fast meta-block
+    for the exact slot and entry vector signed by the commit vote.
+  *)
+  Definition cadence_fast_share_release_causal
+      (tr : list CadenceConcreteEventT) (release : cadence_share_release)
+      : Prop :=
+    match release with
+    | CadenceFastShare ev packet vote =>
+        exists mb fast_packet,
+          cadence_valid_fast_metablock mb = true /\
+          metablock_slot mb = commit_vote_slot vote /\
+          commit_vote_entries vote = metablock_entries mb /\
+          commit_vote_voter vote = tp_sender packet /\
+          In fast_packet
+            (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+          tp_body fast_packet =
+            CMsgChorus (MMsgFastBlock (commit_vote_slot vote) mb) /\
+          commit_vote_share vote =
+            decrypt_share (tp_sender packet) (commit_vote_slot vote)
+    | _ => False
+    end.
+
+  (**
+    Handler-derived cause of a fallback-path honest share release.  The same
+    event is an input callback carrying a certified, externally valid MVBA
+    decision for the exact slot and entry vector signed by the commit vote.
+  *)
+  Definition cadence_fallback_share_release_causal
+      (tr : list CadenceConcreteEventT) (release : cadence_share_release)
+      : Prop :=
+    match release with
+    | CadenceFallbackShare ev packet vote =>
+        exists now s mb cert,
+          @event_input CadenceConcreteTimedParamsT
+            (tp_sender packet) (CInputMvbaDecision now s mb cert) ev /\
+          cadence_valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          fallback_commit_vote_voter vote = tp_sender packet /\
+          fallback_commit_vote_slot vote = s /\
+          fallback_commit_vote_entries vote = metablock_entries mb /\
+          fallback_commit_vote_share vote =
+            decrypt_share (tp_sender packet) s
+    | _ => False
+    end.
+
+  (**
+    Protocol-side causality at the threshold-encryption boundary.
+
+    Once [2f+1] distinct slot shares are available, either an honest fallback
+    share has already followed a certified MVBA decision, or at least [f+1]
+    distinct honest validators have released fast shares.  Every release in
+    the latter set is accompanied by the handler-derived fast meta-block
+    evidence above.  The second branch is exactly the blocking set used by the
+    paper proof: every [2f+1] fallback quorum intersects it.
+
+    No clock, timer, packet-delivery, or progress premise appears here.  The
+    result follows from the executable handlers, the Byzantine fault bound,
+    and finite-set counting.
+  *)
+  Theorem cadence_share_reconstruction_threshold_causal
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (s : SlotT) (releases : list cadence_share_release) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_share_reconstruction_threshold tr s releases ->
+    (exists release,
+      In release releases /\
+      cadence_fallback_share_release_causal tr release) \/
+    exists fast_owners,
+      List.NoDup fast_owners /\
+      incl fast_owners validators /\
+      mcp_fallback_qc_size validators <= length fast_owners /\
+      (forall v,
+        In v fast_owners ->
+        node_is_honest v = true /\
+        exists release,
+          In release releases /\
+          cadence_share_release_owner release = v /\
+          cadence_share_release_valid tr s release /\
+          cadence_fast_share_release_causal tr release).
+  Proof.
+    intros Hexec Hbyzantine_bound
+      [Hthreshold [Howners_nodup Hreleases_valid]].
+    destruct (existsb cadence_share_release_is_fallback releases)
+      eqn:Hfallback.
+    {
+      left.
+      apply List.existsb_exists in Hfallback.
+      destruct Hfallback as [release [Hrelease Hkind]].
+      exists release.
+      split.
+      {
+        exact Hrelease.
+      }
+      apply Forall_forall with (x:=release) in Hreleases_valid;
+        [|exact Hrelease].
+      destruct release as [owner | ev packet vote | ev packet vote];
+        simpl in Hkind; try discriminate.
+      unfold cadence_share_release_valid in Hreleases_valid.
+      simpl in Hreleases_valid.
+      destruct Hreleases_valid as
+        [_ [Hhonest [Hev [Hpacket [Hbody [_Hslot _Hshare]]]]]].
+      unfold cadence_fallback_share_release_causal.
+      simpl.
+      eapply cadence_initialized_honest_fallback_share_release_causal;
+        eauto.
+    }
+    {
+      right.
+      set (owners := List.map cadence_share_release_owner releases).
+      set (fast_owners := List.filter node_is_honest owners).
+      set
+        (byzantine_owners :=
+          List.filter (fun v => negb (node_is_honest v)) owners).
+      assert (Howners_length : length owners = length releases).
+      {
+        unfold owners.
+        apply List.length_map.
+      }
+      assert (Hfast_nodup : List.NoDup fast_owners).
+      {
+        unfold fast_owners.
+        apply List.NoDup_filter.
+        exact Howners_nodup.
+      }
+      assert (Hbyzantine_nodup : List.NoDup byzantine_owners).
+      {
+        unfold byzantine_owners.
+        apply List.NoDup_filter.
+        exact Howners_nodup.
+      }
+      assert
+        (Hbyzantine_false :
+          forall v,
+            In v byzantine_owners -> node_is_honest v = false).
+      {
+        intros v Hv.
+        unfold byzantine_owners in Hv.
+        apply List.filter_In in Hv as [_ Hv].
+        apply Bool.negb_true_iff in Hv.
+        exact Hv.
+      }
+      pose proof
+        (Hbyzantine_bound
+          byzantine_owners Hbyzantine_nodup Hbyzantine_false)
+        as Hbyzantine_size.
+      pose proof
+        (cadence_bool_partition_length node_is_honest owners)
+        as Hpartition.
+      fold fast_owners byzantine_owners in Hpartition.
+      assert
+        (Hfast_size :
+          mcp_fallback_qc_size validators <= length fast_owners).
+      {
+        pose proof
+          (cadence_honest_share_threshold_arithmetic validators)
+          as Harithmetic.
+        lia.
+      }
+      exists fast_owners.
+      split.
+      {
+        exact Hfast_nodup.
+      }
+      split.
+      {
+        intros v _.
+        apply validators_all.
+      }
+      split.
+      {
+        exact Hfast_size.
+      }
+      {
+        intros v Hv.
+        unfold fast_owners in Hv.
+        apply List.filter_In in Hv as [Hv_owner Hhonest].
+        split.
+        {
+          exact Hhonest.
+        }
+        unfold owners in Hv_owner.
+        apply List.in_map_iff in Hv_owner.
+        destruct Hv_owner as [release [Howner Hrelease]].
+        apply Forall_forall with (x:=release) in Hreleases_valid;
+          [|exact Hrelease].
+        destruct release as [owner | ev packet vote | ev packet vote].
+        {
+          unfold cadence_share_release_valid in Hreleases_valid.
+          simpl in Hreleases_valid, Howner.
+          destruct Hreleases_valid as [_ Hbyzantine].
+          subst owner.
+          congruence.
+        }
+        {
+          exists (CadenceFastShare ev packet vote).
+          split.
+          {
+            exact Hrelease.
+          }
+          split.
+          {
+            exact Howner.
+          }
+          split.
+          {
+            exact Hreleases_valid.
+          }
+          unfold cadence_share_release_valid in Hreleases_valid.
+          simpl in Hreleases_valid, Howner.
+          destruct Hreleases_valid as
+            [_ [Hpacket_honest
+              [Hev [Hpacket [Hbody [Hslot Hshare]]]]]].
+          unfold cadence_fast_share_release_causal.
+          simpl.
+          eapply cadence_initialized_honest_fast_share_release_causal;
+            eauto.
+        }
+        {
+          assert
+            (Hfallback_true :
+              existsb cadence_share_release_is_fallback releases = true).
+          {
+            apply List.existsb_exists.
+            exists (CadenceFallbackShare ev packet vote).
+            split.
+            {
+              exact Hrelease.
+            }
+            {
+              reflexivity.
+            }
+          }
+          congruence.
+        }
+      }
+    }
+  Qed.
+
   Inductive cadence_honest_commit_value_source
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
       (signer : Validator) (s : SlotT) (entries : list EntryT) : Prop :=
@@ -31886,6 +32352,265 @@ Section CadenceConcreteSafety.
     repeat split; try assumption; try reflexivity.
     symmetry.
     assumption.
+  Qed.
+
+  (**
+    The fast-share branch of
+    [cadence_share_reconstruction_threshold_causal] really is a blocking set.
+    A safe fallback-path authentication quorum would intersect the [f+1]
+    honest fast owners.  The common honest validator would then have emitted
+    both a fast commit vote and a fallback-path vote for the same slot, which
+    the executable path-vote state machine forbids.
+  *)
+  Theorem cadence_fast_share_barrier_excludes_fallback_path_quorum
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (s : SlotT) (releases : list cadence_share_release)
+      (fast_owners : list Validator)
+      (path_authentication : list (Validator * Sig)) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    List.NoDup fast_owners ->
+    incl fast_owners validators ->
+    mcp_fallback_qc_size validators <= length fast_owners ->
+    (forall v,
+      In v fast_owners ->
+      node_is_honest v = true /\
+      exists release,
+        In release releases /\
+        cadence_share_release_owner release = v /\
+        cadence_share_release_valid tr s release /\
+        cadence_fast_share_release_causal tr release) ->
+    cadence_fallback_path_authentication_quorum
+      tr (tn_time net) s path_authentication ->
+    False.
+  Proof.
+    intros Hexec Hregistered Hbinding
+      Hfast_nodup Hfast_in Hfast_size Hfast Hpath.
+    destruct Hpath as [Hpath_size [Hpath_nodup Hpath_facts]].
+    assert
+      (Hpath_mapped_size :
+        mcp_quorum_size validators <=
+          length (List.map fst path_authentication)).
+    {
+      rewrite List.length_map.
+      exact Hpath_size.
+    }
+    assert
+      (Hpath_mapped_in :
+        incl (List.map fst path_authentication) validators).
+    {
+      intros v Hv.
+      apply List.in_map_iff in Hv.
+      destruct Hv as [item [Hitem_voter Hitem]].
+      apply Forall_forall with (x:=item) in Hpath_facts;
+        [|exact Hitem].
+      rewrite <- Hitem_voter.
+      exact (proj1 Hpath_facts).
+    }
+    destruct
+      (@cadence_blocking_set_intersects_quorum
+        Validator _ validators fast_owners (List.map fst path_authentication)
+        Hfast_nodup Hpath_nodup Hfast_in Hpath_mapped_in
+        Hfast_size Hpath_mapped_size)
+      as [v [Hv_fast Hv_path]].
+    destruct (Hfast v Hv_fast) as
+      [Hhonest [release
+        [_Hrelease [Howner [Hvalid Hcausal]]]]].
+    apply List.in_map_iff in Hv_path.
+    destruct Hv_path as [item [Hitem_voter Hitem]].
+    destruct item as [path_voter path_signature].
+    simpl in Hitem_voter.
+    subst path_voter.
+    apply Forall_forall with (x:=(v, path_signature)) in Hpath_facts;
+      [|exact Hitem].
+    destruct Hpath_facts as [_ [Hpath_signature Hpath_safe]].
+    assert
+      (Hpath_origin :
+        cadence_honest_signature_sent_by_time
+          tr (tn_time net) v (SignFallbackSlotPayload s) path_signature).
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      {
+        exact Hregistered.
+      }
+      {
+        exact Hbinding.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hpath_safe.
+      }
+      {
+        unfold cadence_validator_sign_fallback_slot,
+          sign_fallback_slot_with in Hpath_signature.
+        exact Hpath_signature.
+      }
+    }
+    pose proof
+      (cadence_honest_fallback_path_signature_origin Hpath_origin)
+      as Hfallback_origin.
+    destruct Hfallback_origin as [fallback_ev Hfallback_origin].
+    destruct Hfallback_origin as [fallback_packet Hfallback_origin].
+    destruct Hfallback_origin as [fallback_vote Hfallback_origin].
+    destruct Hfallback_origin as [Hfallback_ev Hfallback_origin].
+    destruct Hfallback_origin as [_Hfallback_time Hfallback_origin].
+    destruct Hfallback_origin as [Hfallback_packet Hfallback_origin].
+    destruct Hfallback_origin as [Hfallback_sender Hfallback_origin].
+    destruct Hfallback_origin as [Hfallback_body Hfallback_origin].
+    destruct Hfallback_origin as [Hfallback_voter Hfallback_origin].
+    destruct Hfallback_origin as
+      [Hfallback_slot _Hfallback_signature].
+    assert
+      (Hfast_case :
+        exists fast_ev fast_packet fast_vote,
+          release = CadenceFastShare fast_ev fast_packet fast_vote).
+    {
+      destruct release as [owner | fast_ev fast_packet fast_vote
+                          | fallback_release_ev fallback_release_packet
+                            fallback_release_vote];
+        [simpl in Hcausal; contradiction
+        |exists fast_ev, fast_packet, fast_vote; reflexivity
+        |simpl in Hcausal; contradiction].
+    }
+    destruct Hfast_case as [fast_ev [fast_packet [fast_vote ->]]].
+    simpl in Hcausal.
+    unfold cadence_share_release_valid in Hvalid.
+    simpl in Hvalid, Howner.
+    destruct Hvalid as
+      [_ [Hfast_honest [Hfast_ev [Hfast_packet
+        [Hfast_body [Hfast_slot _Hfast_share]]]]]].
+    eapply cadence_initialized_honest_fast_fallback_path_exclusive.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hfast_honest.
+    }
+    {
+      rewrite Hfallback_sender, Howner.
+      reflexivity.
+    }
+    {
+      rewrite Hfast_slot, Hfallback_slot.
+      reflexivity.
+    }
+    {
+      exact Hfast_ev.
+    }
+    {
+      exact Hfast_packet.
+    }
+    {
+      exact Hfast_body.
+    }
+    {
+      exact Hfallback_ev.
+    }
+    {
+      exact Hfallback_packet.
+    }
+    {
+      exact Hfallback_body.
+    }
+  Qed.
+
+  (**
+    Protocol-path fixation when the slot key first becomes reconstructible.
+
+    With [2f+1] distinct available shares, either an honest fallback share was
+    released only after a certified, externally valid MVBA decision, or at
+    least [f+1] honest validators released their shares on the fast path.  In
+    the fast case, no valid fallback-path certificate whose signatures come
+    from this execution can exist: every [2f+1] fallback quorum intersects the
+    honest fast-share set, while an honest handler cannot select both paths for
+    one slot.
+
+    Thus threshold crossing cannot precede both protocol path choices.  This is
+    the deterministic protocol argument needed by the paper's hiding proof.
+    The cryptographic statement that fewer than [2f+1] shares reveal nothing is
+    still supplied by the threshold-encryption primitive.
+  *)
+  Theorem cadence_share_reconstruction_threshold_fixes_protocol_path
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (s : SlotT) (releases : list cadence_share_release) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_share_reconstruction_threshold tr s releases ->
+    (exists release,
+      In release releases /\
+      cadence_fallback_share_release_causal tr release) \/
+    exists fast_owners,
+      List.NoDup fast_owners /\
+      incl fast_owners validators /\
+      mcp_fallback_qc_size validators <= length fast_owners /\
+      (forall v,
+        In v fast_owners ->
+        node_is_honest v = true /\
+        exists release,
+          In release releases /\
+          cadence_share_release_owner release = v /\
+          cadence_share_release_valid tr s release /\
+          cadence_fast_share_release_causal tr release) /\
+      forall cert,
+        fallback_path_certificate_valid
+          validators cadence_validator_sign_fallback_slot s cert = true ->
+        cadence_fallback_path_certificate_safe tr (tn_time net) cert ->
+        False.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound Hthreshold.
+    destruct
+      (cadence_share_reconstruction_threshold_causal
+        (tr:=tr) (net:=net) (s:=s) (releases:=releases)
+        Hexec Hbyzantine_bound Hthreshold)
+      as [Hfallback | [fast_owners
+        [Hfast_nodup [Hfast_in [Hfast_size Hfast]]]]].
+    {
+      left.
+      exact Hfallback.
+    }
+    {
+      right.
+      exists fast_owners.
+      split.
+      {
+        exact Hfast_nodup.
+      }
+      split.
+      {
+        exact Hfast_in.
+      }
+      split.
+      {
+        exact Hfast_size.
+      }
+      split.
+      {
+        exact Hfast.
+      }
+      {
+        intros cert Hvalid Hsafe.
+        eapply cadence_fast_share_barrier_excludes_fallback_path_quorum;
+          eauto.
+        eapply cadence_fallback_path_authentication_quorum_holds;
+          eauto.
+      }
+    }
   Qed.
 
   Lemma cadence_commit_fallback_path_quorums_honest_origins
