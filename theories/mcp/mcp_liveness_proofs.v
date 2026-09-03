@@ -246,6 +246,7 @@ Section McpLivenessProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_qc_slot fallback_qc_entries fallback_qc_cert
+      | recovery_cert recovery_chunks
       | commit_slot commit_mb commit_cert
       | replay_src replay_msg];
       cbn [effective_received_message erm_src erm_message] in *;
@@ -567,6 +568,7 @@ Section McpLivenessProofs.
       | fallback_vote
       | fallback_commit_vote
       | s entries fallback_commit_cert
+      | recovery_cert recovery_chunks
       | s mb cert
       | replay_src replay_msg];
       simpl in *.
@@ -608,6 +610,9 @@ Section McpLivenessProofs.
       {
         exact (Hprov Hvalid proposer evidence Hin).
       }
+    }
+    {
+      exact I.
     }
     {
       exact I.
