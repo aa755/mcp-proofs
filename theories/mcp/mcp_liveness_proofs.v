@@ -59927,6 +59927,9 @@ Section McpLivenessProofs.
                  validators recover_proposals retained opened_state)
               as [[cert_outputs cert_state] cert_sent]
               eqn:Hfinalize.
+            unfold finalize_retained_certificate_and_release in Hhandler.
+            rewrite Hfinalize in Hhandler.
+            cbn in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             left.
             pose proof
