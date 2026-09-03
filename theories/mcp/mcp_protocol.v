@@ -326,8 +326,25 @@ Section McpProtocol.
       (voter : Validator) (s : SlotT) : Entry :=
     mkEntry s voter None.
 
+  Variable valid_chunk_message : ChunkMessage -> bool.
+  (* The validator parameter is the signer named by the message payload, not
+     the immediate packet sender that forwarded the message. *)
+  Variable valid_vote_message : Validator -> VoteMessage -> bool.
+  Variable valid_fast_metablock : MetaBlock -> bool.
+  (* Fast and fallback commit votes release the same kind of slot-key share.
+     The supplied verifier checks both the commit-domain signature and that
+     share. *)
+  Variable valid_commit_vote : Validator -> CommitVoteRecord -> bool.
+
   Definition valid_fallback_commit_vote
       (claimed_voter : Validator) (vote : FallbackCommitVoteRecord) : bool :=
+    let commit_vote :=
+      mkCommitVoteRecord
+        (fallback_commit_vote_slot vote)
+        (fallback_commit_vote_voter vote)
+        (fallback_commit_vote_entries vote)
+        (fallback_commit_vote_entries_signature vote)
+        (fallback_commit_vote_share vote) in
     bool_decide
       (fallback_commit_vote_voter vote = claimed_voter /\
        fallback_commit_vote_domain_signature vote =
@@ -339,15 +356,9 @@ Section McpProtocol.
          sign_commit_entries
            claimed_voter
            (fallback_commit_vote_slot vote)
-           (fallback_commit_vote_entries vote)).
+           (fallback_commit_vote_entries vote)) &&
+    valid_commit_vote claimed_voter commit_vote.
 
-  Variable valid_chunk_message : ChunkMessage -> bool.
-  (* The validator parameter is the signer named by the message payload, not
-     the immediate packet sender that forwarded the message. *)
-  Variable valid_vote_message : Validator -> VoteMessage -> bool.
-  Variable valid_fast_metablock : MetaBlock -> bool.
-  (* Fast commit votes are signed by [commit_vote_voter]. *)
-  Variable valid_commit_vote : Validator -> CommitVoteRecord -> bool.
   Variable valid_fast_commit_certificate :
     SlotT -> list Entry -> FastCommitCert -> bool.
   (* Fallback votes are signed by [fallback_vote_voter]. *)
@@ -406,8 +417,8 @@ Section McpProtocol.
   (**
     Concrete fast-path commit-vote verification.  A vote names its signer,
     slot, and exact entry vector; the signature is checked in that domain.
-    This is the executable certificate representation used by the closed
-    safety instantiation, where a fast certificate is a list of these votes.
+    Share verification is added by the concrete Cadence instantiation before
+    this verifier is supplied to the handlers.
   *)
   Definition concrete_valid_commit_vote
       (claimed_voter : Validator) (vote : CommitVoteRecord) : bool :=
@@ -418,6 +429,20 @@ Section McpProtocol.
            claimed_voter
            (commit_vote_slot vote)
            (commit_vote_entries vote)).
+
+  (**
+    Concrete verification used by the public Cadence model.  Besides the
+    commit-domain signature, it checks the TIBE share carried by the vote.
+    Equality to [decrypt_share claimed_voter slot] abstracts the soundness of
+    [TIBE.VerifyShare]: a Byzantine validator may release its own share, but a
+    record attributed to another validator cannot carry a usable replacement.
+  *)
+  Definition concrete_valid_share_commit_vote
+      (claimed_voter : Validator) (vote : CommitVoteRecord) : bool :=
+    concrete_valid_commit_vote claimed_voter vote &&
+    bool_decide
+      (commit_vote_share vote =
+       decrypt_share claimed_voter (commit_vote_slot vote)).
 
   Definition fast_commit_vote_matches
       (s : SlotT) (entries : list Entry)
@@ -468,6 +493,44 @@ Section McpProtocol.
            fast_commit_vote_matches s entries vote)
         votes in
     if fast_commit_certificate_valid s entries cert
+    then Some cert
+    else None.
+
+  (**
+    A transferable fast certificate contains the complete share-bearing vote
+    records, rather than only their aggregate signature.  Hence any receiver
+    that validates this certificate obtains the same [2f+1] slot-key shares as
+    the collector that formed it.
+  *)
+  Definition transferable_fast_commit_certificate_valid
+      (s : SlotT) (entries : list Entry)
+      (cert : list CommitVoteRecord) : bool :=
+    fast_commit_certificate_valid s entries cert &&
+    List.forallb
+      (fun vote =>
+         concrete_valid_share_commit_vote
+           (commit_vote_voter vote) vote)
+      cert.
+
+  (**
+    Certificate construction discards malformed share records before testing
+    the quorum.  A Byzantine sender can therefore withhold its own share, but
+    cannot prevent a quorum of valid records already received by the collector
+    from becoming a transferable recovery certificate.
+  *)
+  Definition try_transferable_fast_commit_certificate
+      (s : SlotT) (entries : list Entry)
+      (votes : list CommitVoteRecord)
+      : option (list CommitVoteRecord) :=
+    let cert :=
+      List.filter
+        (fun vote =>
+           validator_member (commit_vote_voter vote) &&
+           fast_commit_vote_matches s entries vote &&
+           concrete_valid_share_commit_vote
+             (commit_vote_voter vote) vote)
+        votes in
+    if transferable_fast_commit_certificate_valid s entries cert
     then Some cert
     else None.
 
@@ -768,6 +831,15 @@ Section McpProtocol.
         fallback_commit_voters_unique rest
     end.
 
+  (**
+    A transferable fallback certificate is the concrete list of its commit
+    votes, not only an aggregate signature.  Validation therefore checks a
+    quorum of distinct vote records.  [valid_fallback_commit_vote] routes each
+    record's entry signature and attached TIBE share through the same
+    [valid_commit_vote] supplied for the fast path.  Relaying this certificate
+    therefore relays verified decryption shares rather than leaving a receiver
+    dependent on shares selectively sent to the original collector.
+  *)
   Definition fallback_commit_certificate_valid
       (s : SlotT) (entries : list Entry)
       (cert : list FallbackCommitVoteRecord) : bool :=

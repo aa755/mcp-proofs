@@ -1689,6 +1689,7 @@ Section McpConductorInterface.
       forall s entries cert,
         @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         mcp_slot_in_schedule slot_at s;
     mcp_safety_module_mvba_certificate_scheduled :
@@ -1704,9 +1705,11 @@ Section McpConductorInterface.
       forall s entries entries' cert cert',
         @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries' cert' = true ->
         entries = entries';
     mcp_safety_module_mvba_certificate_agreement :
@@ -1726,12 +1729,14 @@ Section McpConductorInterface.
         valid_fast_commit_certificate s entries fast_cert = true ->
         @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s fallback_entries fallback_cert = true ->
         entries = fallback_entries;
     mcp_safety_module_fallback_mvba_certificate_agreement :
       forall s entries cert mb mvba_cert,
         @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         valid_mvba_certificate mb mvba_cert = true ->
         metablock_slot mb = s ->
@@ -1832,6 +1837,7 @@ Section McpConductorInterface.
       forall s entries cert,
         @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         mcp_slot_in_schedule slot_at s;
     mcp_liveness_module_mvba_certificate_scheduled :

@@ -2153,7 +2153,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputMvbaDecision s mb cert) st =
       (outs, st', sent) ->
     ~ In (MOutputMvbaPropose proposal_slot proposal_mb) outs.
@@ -2246,7 +2246,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     exists log,
       In (MOutputLog log) outs.
@@ -2274,7 +2274,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           inversion Hhandler; subst; clear Hhandler.
           eexists.
@@ -2318,7 +2318,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     exists pv log,
       In (MOutputFinalized pv) outs /\
@@ -2347,7 +2347,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           inversion Hhandler; subst; clear Hhandler.
           eexists.
@@ -2403,7 +2403,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     exists pv log,
       slot_number (pv_slot pv) = slot_no /\
@@ -2433,7 +2433,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           inversion Hhandler; subst; clear Hhandler.
           simpl in Hcompleted.
@@ -2871,6 +2871,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -2885,6 +2886,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -2894,6 +2896,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hcert_valid;
@@ -2918,6 +2921,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
 	           (fallback_commit_certificate_valid
 	              validators sign_fallback_entry sign_commit_entries
+	              valid_commit_vote
 	              fallback_qc_slot fallback_entries fallback_cert = true /\
 	            slot_finalized fallback_qc_slot st = false /\
 	            slot_skipped fallback_qc_slot st = false)) eqn:Hguard;
@@ -3381,6 +3385,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -3395,6 +3400,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -3404,6 +3410,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hcert_valid;
@@ -3455,6 +3462,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
 	           (fallback_commit_certificate_valid
 	              validators sign_fallback_entry sign_commit_entries
+	              valid_commit_vote
 	              fallback_qc_slot fallback_entries fallback_cert = true /\
 	            slot_finalized fallback_qc_slot st = false /\
 	            slot_skipped fallback_qc_slot st = false)) eqn:Hguard;
@@ -3811,7 +3819,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v (MInputOpenSlot s)
           (@McpHonestState
@@ -3850,7 +3858,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v (MInputOpenSlot s) (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -3921,7 +3929,7 @@ Section McpLivenessProofs.
         FastCommitCert MvbaCert _ _ _
         validators decrypt_share recover_proposals
         sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+        valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
         v inp st_before =
         (outputs, st_after, sent).
   Proof.
@@ -3979,7 +3987,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v inp (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -3995,7 +4003,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -4015,7 +4023,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v inp (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -4031,7 +4039,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -4064,7 +4072,7 @@ Section McpLivenessProofs.
         FastCommitCert MvbaCert _ _ _
         validators decrypt_share recover_proposals
         sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+        valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
         v inp st_before =
         (outputs, st_after, sent) /\
       @tag_packets_from McpTimedParamsT
@@ -4125,7 +4133,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v inp (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -4141,7 +4149,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -4162,7 +4170,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v inp (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -4178,7 +4186,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -4259,7 +4267,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v (MInputProposal proposal) (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -4295,7 +4303,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v (MInputProposal proposal) (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -4348,7 +4356,7 @@ Section McpLivenessProofs.
         FastCommitCert MvbaCert _ _ _
         validators decrypt_share recover_proposals
         sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+        valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
         v (MInputOpenSlot s) st_before =
         (outputs, st_after, sent) /\
       slot_opened s st_before = false /\
@@ -4475,7 +4483,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v (MInputOpenSlot s) (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -4536,7 +4544,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v (MInputOpenSlot s) (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -16561,7 +16569,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v inp (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -16577,7 +16585,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -16595,6 +16603,7 @@ Section McpLivenessProofs.
 	             Validator Payload Root Chunk MerkleProof Share Sig
 	             FastCommitCert MvbaCert _ _ _
 	             validators sign_fallback_entry sign_commit_entries
+	             valid_commit_vote
 	             recover_proposals
 	             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st_before)
         as Hsent_length.
@@ -16617,7 +16626,7 @@ Section McpLivenessProofs.
         (mcp_input_handler
           validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
           byzantine_input_handler
           v inp (tn_state net0 v) =
         (outputs, d, sent)) in Hhandler.
@@ -16633,7 +16642,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -16651,6 +16660,7 @@ Section McpLivenessProofs.
 	             Validator Payload Root Chunk MerkleProof Share Sig
 	             FastCommitCert MvbaCert _ _ _
 	             validators sign_fallback_entry sign_commit_entries
+	             valid_commit_vote
 	             recover_proposals
 	             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st_before)
         as Hsent_length.
@@ -27630,7 +27640,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     forall target_slot,
       get_slot_state target_slot st' = get_slot_state target_slot st \/
@@ -27673,7 +27683,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained)
+               valid_commit_vote valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
             destruct
@@ -27743,7 +27753,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     vote_seen vote (mss_votes (get_slot_state s st)) = true ->
     vote_seen vote (mss_votes (get_slot_state s st')) = true.
   Proof.
@@ -27773,7 +27783,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     fallback_vote_seen vote
       (mss_fallback_votes (get_slot_state s st)) = true ->
     fallback_vote_seen vote
@@ -27805,7 +27815,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     fallback_votes_valid (mss_fallback_votes (get_slot_state s st)) ->
     fallback_votes_valid (mss_fallback_votes (get_slot_state s st')).
   Proof.
@@ -27835,7 +27845,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     own_vote_reflected me (get_slot_state s st) ->
     own_vote_reflected me (get_slot_state s st').
   Proof.
@@ -27865,7 +27875,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     fallback_path_has_own_vote me s (get_slot_state s st) ->
     fallback_path_has_own_vote me s (get_slot_state s st').
   Proof.
@@ -27896,7 +27906,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     usable_fast_metablock_state s (get_slot_state s st) ->
     usable_fast_metablock_state s (get_slot_state s st').
   Proof.
@@ -27926,7 +27936,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     mss_own_vote_sent (get_slot_state s st') =
     mss_own_vote_sent (get_slot_state s st).
   Proof.
@@ -27955,7 +27965,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     mss_path_vote (get_slot_state s st) <> PathVoteFallback ->
     mss_path_vote (get_slot_state s st') <> PathVoteFallback.
   Proof.
@@ -27985,7 +27995,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     mss_path_vote (get_slot_state s st) <> PathVoteFast ->
     mss_path_vote (get_slot_state s st') <> PathVoteFast.
   Proof.
@@ -28642,6 +28652,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -28676,6 +28687,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -28684,6 +28696,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -28723,6 +28736,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -29191,6 +29205,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -29224,6 +29239,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -29232,6 +29248,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -29273,6 +29290,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -29753,6 +29771,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -29787,6 +29806,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -29795,6 +29815,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -29834,6 +29855,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -30298,6 +30320,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -30333,6 +30356,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -30341,6 +30365,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -30382,6 +30407,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -30732,6 +30758,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -30744,12 +30771,14 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot entries (mss_fallback_commit_votes slot_state))
           as [cert'|] eqn:Hcert.
         {
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot entries cert').
           {
             pose proof
@@ -30777,6 +30806,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -31329,6 +31359,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -31361,6 +31392,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -31369,6 +31401,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -31415,6 +31448,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -31972,6 +32006,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -32004,6 +32039,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -32012,6 +32048,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -32058,6 +32095,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -32599,6 +32637,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -32631,6 +32670,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -32639,6 +32679,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -32685,6 +32726,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -33319,6 +33361,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -33352,6 +33395,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -33360,6 +33404,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -33412,6 +33457,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -33806,6 +33852,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -33818,12 +33865,14 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot entries (mss_fallback_commit_votes slot_state))
           as [cert'|] eqn:Hcert.
         {
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot entries cert').
           {
             pose proof
@@ -33851,6 +33900,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -33907,7 +33957,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     ~ In (dst, (MMsgVote vote : McpMessageT)) sent.
   Proof.
@@ -33937,7 +33987,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained).
+               valid_commit_vote valid_fast_commit_certificate retained).
           {
             destruct
               (@finalize_retained_certificate
@@ -34200,7 +34250,7 @@ Section McpLivenessProofs.
           FastCommitCert MvbaCert ByzantineData
           _ _ _
           validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
           h inp (tn_state net0 h) =
@@ -34217,7 +34267,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
       assert
@@ -34272,7 +34322,7 @@ Section McpLivenessProofs.
           FastCommitCert MvbaCert ByzantineData
           _ _ _
           validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
           h inp (tn_state net0 h) =
@@ -34289,7 +34339,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
       assert
@@ -35554,6 +35604,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -35588,6 +35639,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -35596,6 +35648,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -35635,6 +35688,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -36116,6 +36170,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -36150,6 +36205,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -36158,6 +36214,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
@@ -36197,6 +36254,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -36331,7 +36389,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -36374,7 +36432,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -36569,7 +36627,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -36613,7 +36671,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -36790,7 +36848,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -36834,7 +36892,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -37022,7 +37080,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -37066,7 +37124,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -37252,7 +37310,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -37296,7 +37354,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st_before)
           as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst outputs' d sent';
           clear Hhandler.
@@ -38490,7 +38548,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -38527,7 +38585,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -38705,7 +38763,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -38743,7 +38801,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -38923,7 +38981,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -38961,7 +39019,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -39143,7 +39201,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -39181,7 +39239,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -39364,7 +39422,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -39402,7 +39460,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -39672,7 +39730,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -39711,7 +39769,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -42782,7 +42840,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     mcp_liveness_finalized_slots_completed_state st ->
     mcp_liveness_finalized_slots_completed_state st'.
@@ -42822,7 +42880,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained).
+               valid_commit_vote valid_fast_commit_certificate retained).
           {
             destruct
               (@finalize_retained_certificate
@@ -43313,6 +43371,7 @@ Section McpLivenessProofs.
                 true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -43339,6 +43398,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot entries
              (mss_fallback_commit_votes slot_state))
           as [commit_cert|] eqn:Hcert.
@@ -43346,6 +43406,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot entries commit_cert) eqn:Hvalid.
           {
             eapply
@@ -43379,6 +43440,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -43502,7 +43564,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -43539,7 +43601,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -49739,7 +49801,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputMvbaDecision s mb cert) st =
       (outs, st', sent) ->
     valid_mvba_input mb = true ->
@@ -49849,7 +49911,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputMvbaDecision s mb cert) st =
       (outs, st', sent) ->
     valid_mvba_input mb = true ->
@@ -49930,7 +49992,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputOpenSlot opened) st =
       (outs, st', sent) ->
     In (MOutputOpened opened) outs ->
@@ -49954,7 +50016,7 @@ Section McpLivenessProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained).
+           valid_commit_vote valid_fast_commit_certificate retained).
       {
         unfold finalize_retained_certificate in Hhandler.
         destruct
@@ -50237,7 +50299,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputOpenSlot opened) st =
       (outs, st', sent) ->
     In (MOutputLog log) outs ->
@@ -50280,7 +50342,7 @@ Section McpLivenessProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained)
+           valid_commit_vote valid_fast_commit_certificate retained)
         eqn:Hretained_valid.
       {
         pose proof
@@ -51166,7 +51228,7 @@ Section McpLivenessProofs.
     honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     exists pv,
@@ -51200,7 +51262,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained)
+             valid_commit_vote valid_fast_commit_certificate retained)
           eqn:Hretained_valid.
         {
           pose proof
@@ -51765,6 +51827,7 @@ Section McpLivenessProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     fallback_commit_certificate_valid
       validators sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       s entries cert = true ->
     slot_finalized s st = false ->
     slot_skipped s st = false ->
@@ -51794,6 +51857,7 @@ Section McpLivenessProofs.
         decidable.bool_decide
           (fallback_commit_certificate_valid
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              s entries cert = true /\
            slot_finalized s st = false /\
            slot_skipped s st = false) = true).
@@ -51864,7 +51928,7 @@ Section McpLivenessProofs.
     honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted left_slot) outs ->
     In (MOutputCompleted right_slot) outs ->
@@ -51894,7 +51958,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained)
+             valid_commit_vote valid_fast_commit_certificate retained)
           eqn:Hvalid.
         {
           subst opened_state.
@@ -52147,6 +52211,7 @@ Section McpLivenessProofs.
          (validator_member validators (fallback_commit_vote_voter vote) = true /\
           valid_fallback_commit_vote
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             (fallback_commit_vote_voter vote) vote = true /\
           active_participating (fallback_commit_vote_slot vote) st = true))
       eqn:Hguard;
@@ -52159,6 +52224,7 @@ Section McpLivenessProofs.
       destruct
         (try_fallback_commit_certificate
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            s (fallback_commit_vote_entries vote)
            (mss_fallback_commit_votes slot_state))
         as [cert |] eqn:Hcert;
@@ -52170,6 +52236,7 @@ Section McpLivenessProofs.
         destruct
           (fallback_commit_certificate_valid
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              s entries cert) eqn:Hcert_valid;
           simpl in Hhandler.
         {
@@ -52224,6 +52291,7 @@ Section McpLivenessProofs.
       (decidable.bool_decide
          (fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
           slot_finalized s st = false /\
           slot_skipped s st = false)) eqn:Hguard;
@@ -53483,7 +53551,7 @@ Section McpLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     honest_input_handler
       validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     mcp_finalized_vector_retained pv st ->
     mcp_finalized_vector_retained pv st'.
@@ -53522,7 +53590,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained)
+               valid_commit_vote valid_fast_commit_certificate retained)
             eqn:Hretained_valid.
           {
             destruct
@@ -53880,6 +53948,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -53894,12 +53963,14 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              s entries (mss_fallback_commit_votes slot_state))
           as [commit_cert |] eqn:Hcert.
         {
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                s entries commit_cert).
           {
             destruct
@@ -53948,6 +54019,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -54073,7 +54145,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -54110,7 +54182,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exists st_after.
@@ -54360,7 +54432,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     S (last_log_slot_number (mls_log st)) <= slot_no ->
     slot_number_skipped slot_no (mls_skipped_slots st) = false ->
@@ -54404,7 +54476,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained)
+             valid_commit_vote valid_fast_commit_certificate retained)
           eqn:Hretained_valid.
         {
           pose proof
@@ -54653,7 +54725,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st = (outs, st', sent) ->
     In (MOutputCompleted completed_slot) outs ->
     target_slot <> completed_slot ->
     slot_number (pv_slot pv) = target_slot ->
@@ -54703,7 +54775,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained)
+             valid_commit_vote valid_fast_commit_certificate retained)
           eqn:Hretained_valid.
         {
           pose proof
@@ -55742,6 +55814,7 @@ Section McpLivenessProofs.
       (decidable.bool_decide
          (fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
           slot_finalized s st = false /\
           slot_skipped s st = false)) eqn:Hguard;
@@ -55855,6 +55928,7 @@ Section McpLivenessProofs.
          (validator_member validators (fallback_commit_vote_voter vote) = true /\
           valid_fallback_commit_vote
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             (fallback_commit_vote_voter vote) vote = true /\
           active_participating (fallback_commit_vote_slot vote) st = true))
       eqn:Hguard;
@@ -55867,6 +55941,7 @@ Section McpLivenessProofs.
       destruct
         (try_fallback_commit_certificate
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            (fallback_commit_vote_slot vote)
            (fallback_commit_vote_entries vote)
            (mss_fallback_commit_votes slot_state))
@@ -55879,6 +55954,7 @@ Section McpLivenessProofs.
         destruct
           (fallback_commit_certificate_valid
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote) commit_cert)
           eqn:Hcert_valid;
@@ -56312,6 +56388,7 @@ Section McpLivenessProofs.
       (decidable.bool_decide
          (fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
           slot_finalized s st = false /\
           slot_skipped s st = false)) eqn:Hguard;
@@ -56439,6 +56516,7 @@ Section McpLivenessProofs.
          (validator_member validators (fallback_commit_vote_voter vote) = true /\
           valid_fallback_commit_vote
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             (fallback_commit_vote_voter vote) vote = true /\
           active_participating (fallback_commit_vote_slot vote) st = true))
       eqn:Hguard;
@@ -56451,6 +56529,7 @@ Section McpLivenessProofs.
       destruct
         (try_fallback_commit_certificate
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            (fallback_commit_vote_slot vote)
            (fallback_commit_vote_entries vote)
            (mss_fallback_commit_votes slot_state))
@@ -56463,6 +56542,7 @@ Section McpLivenessProofs.
         destruct
           (fallback_commit_certificate_valid
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote) commit_cert)
           eqn:Hcert_valid;
@@ -59643,7 +59723,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     mcp_mvba_invoked_local_source target st st' outs.
   Proof.
     intros Hhandler Hinvoked.
@@ -59684,7 +59764,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained)
+               valid_commit_vote valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
             destruct
@@ -60036,7 +60116,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     mcp_mvba_invoked_local_preserved target st st'.
   Proof.
     intros Hhandler Hinvoked.
@@ -60074,7 +60154,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained)
+               valid_commit_vote valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
             destruct
@@ -60154,7 +60234,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     ~ In (MOutputMvbaPropose target mb_output) outs.
   Proof.
     intros Hhandler Hin.
@@ -60185,7 +60265,7 @@ Section McpLivenessProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate retained)
+               valid_commit_vote valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
             destruct
@@ -60715,6 +60795,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -60727,6 +60808,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -60735,6 +60817,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                fallback_cert).
@@ -60772,6 +60855,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -61211,6 +61295,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -61243,6 +61328,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -61251,6 +61337,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                fallback_cert).
@@ -61295,6 +61382,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -61807,6 +61895,7 @@ Section McpLivenessProofs.
             true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true)).
@@ -61831,6 +61920,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -61839,6 +61929,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                msg_slot
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                fallback_cert).
@@ -61917,6 +62008,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)).
@@ -62072,7 +62164,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         match goal with
@@ -62122,7 +62214,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         match goal with
@@ -62356,7 +62448,7 @@ Section McpLivenessProofs.
             Validator Payload Root Chunk MerkleProof Share Sig
             FastCommitCert MvbaCert ByzantineData
             _ _ _ validators decrypt_share recover_proposals
-            sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+            sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
             valid_mvba_input
             valid_mvba_certificate byzantine_input_handler
             v inp (tn_state net0 v) =
@@ -62373,7 +62465,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st)
           as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exfalso.
@@ -62391,7 +62483,7 @@ Section McpLivenessProofs.
             Validator Payload Root Chunk MerkleProof Share Sig
             FastCommitCert MvbaCert ByzantineData
             _ _ _ validators decrypt_share recover_proposals
-            sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+            sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
             valid_mvba_input
             valid_mvba_certificate byzantine_input_handler
             v inp (tn_state net0 v) =
@@ -62408,7 +62500,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st)
           as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         exfalso.
@@ -62581,7 +62673,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         match goal with
@@ -62621,7 +62713,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         match goal with
@@ -64640,7 +64732,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
@@ -64650,7 +64742,7 @@ Section McpLivenessProofs.
       In (MOutputOpened opened) outs /\
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate retained = true /\
+        valid_commit_vote valid_fast_commit_certificate retained = true /\
       slot_no = slot_number (retained_finalization_slot retained) /\
       In (dst, retained_finalization_message retained) sent.
   Proof.
@@ -64678,7 +64770,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained)
+             valid_commit_vote valid_fast_commit_certificate retained)
           eqn:Hvalid.
         {
           destruct
@@ -64769,7 +64861,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
@@ -64818,7 +64910,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
@@ -64835,6 +64927,7 @@ Section McpLivenessProofs.
           commit_msg = MMsgFallbackCommitQC s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
           slot_number s = slot_no)).
   Proof.
@@ -65136,6 +65229,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -65153,6 +65247,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -65168,6 +65263,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid_cert;
@@ -65231,6 +65327,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               s fallback_entries fallback_cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false)) eqn:Hguard;
@@ -65308,6 +65405,7 @@ Section McpLivenessProofs.
           commit_msg = MMsgFallbackCommitQC s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
           slot_number s = slot_no)).
   Proof.
@@ -65564,6 +65662,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -65581,6 +65680,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -65596,6 +65696,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid_cert;
@@ -65671,6 +65772,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               s fallback_entries fallback_cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false)) eqn:Hguard;
@@ -66206,6 +66308,7 @@ Section McpLivenessProofs.
           tp_body p_out = MMsgFallbackCommitQC s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
           slot_number s = slot_no)) /\
       tp_sent_at p_out = te_time ev /\
@@ -66521,6 +66624,7 @@ Section McpLivenessProofs.
           tp_body p_out = MMsgFallbackCommitQC s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             s entries cert = true /\
            slot_number s = slot_number target_slot)) /\
       mcp_message_slot (tp_body p_out) = target_slot /\
@@ -66648,7 +66752,7 @@ Section McpLivenessProofs.
       (fun retained =>
          retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained = true)
+           valid_commit_vote valid_fast_commit_certificate retained = true)
       (mls_finalization_certificates st).
 
   Lemma mcp_liveness_open_slot_preserves_retained_certificates
@@ -66781,7 +66885,7 @@ Section McpLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     honest_input_handler
       validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     mls_finalization_certificates st' =
     mls_finalization_certificates st.
@@ -66822,7 +66926,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           destruct
             (@finalize_retained_certificate
@@ -66890,7 +66994,7 @@ Section McpLivenessProofs.
         retained :: mls_finalization_certificates st /\
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate retained = true.
+        valid_commit_vote valid_fast_commit_certificate retained = true.
   Proof.
     destruct_effective_mcp_message src msg;
       cbn [honest_protocol_message_handler].
@@ -67230,6 +67334,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -67243,6 +67348,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -67251,6 +67357,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote)
                fallback_cert)
@@ -67316,6 +67423,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false))
@@ -67469,7 +67577,7 @@ Section McpLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     honest_input_handler
       validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     List.incl
       (mls_finalization_certificates st)
@@ -67489,7 +67597,7 @@ Section McpLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     honest_input_handler
       validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     mcp_retained_certificates_valid st ->
     mcp_retained_certificates_valid st'.
@@ -67650,7 +67758,7 @@ Section McpLivenessProofs.
           (honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
@@ -67697,7 +67805,7 @@ Section McpLivenessProofs.
           (honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
@@ -68015,6 +68123,7 @@ Section McpLivenessProofs.
       MMsgFallbackCommitQC s entries cert ->
     fallback_commit_certificate_valid
       validators sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       s entries cert = true ->
     exists st_before : McpLocalStateT,
       slot_finalized s st_before = false ->
@@ -68081,6 +68190,7 @@ Section McpLivenessProofs.
         tp_body p = MMsgFallbackCommitQC s entries cert /\
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true /\
         slot_number s = slot_no)) ->
     exists s (st_before : McpLocalStateT),
@@ -68148,6 +68258,7 @@ Section McpLivenessProofs.
         tp_body p = MMsgFallbackCommitQC s entries cert /\
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true /\
         slot_number s = slot_no)) ->
     ~ mcp_slot_completed_by_time tr (te_time ev) dst slot_no ->
@@ -68478,6 +68589,7 @@ Section McpLivenessProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     fallback_commit_certificate_valid
       validators sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       s entries cert = true ->
     slot_finalized s st = false ->
     slot_skipped s st = false ->
@@ -68532,7 +68644,7 @@ Section McpLivenessProofs.
           Validator Root Share Sig FastCommitCert) :
     honest_input_handler
       validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me (MInputOpenSlot s) st = (outs, st', sent) ->
     In (MOutputOpened s) outs ->
     mcp_retained_certificates_valid st ->
@@ -68575,7 +68687,7 @@ Section McpLivenessProofs.
       (Hselected_valid :
         retained_finalization_certificate_valid
           validators sign_fallback_entry sign_commit_entries
-          valid_fast_commit_certificate selected = true).
+          valid_commit_vote valid_fast_commit_certificate selected = true).
     {
       unfold mcp_retained_certificates_valid in Hvalid_all.
       assert
@@ -68753,7 +68865,7 @@ Section McpLivenessProofs.
         FastCommitCert MvbaCert _ _ _
         validators decrypt_share recover_proposals
         sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+        valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
         v inp st_before = (outputs, st_after, sent).
   Proof using Type.
     intros _Hhonest Hstep Hstate_before Hinput.
@@ -68779,7 +68891,7 @@ Section McpLivenessProofs.
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
           _ _ _ validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
           v inp (tn_state net0 v) =
@@ -68796,7 +68908,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate v inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -68816,7 +68928,7 @@ Section McpLivenessProofs.
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
           _ _ _ validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
           v inp (tn_state net0 v) =
@@ -68833,7 +68945,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate v inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -68922,6 +69034,7 @@ Section McpLivenessProofs.
               MMsgFallbackCommitQC target_slot entries cert /\
             fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               target_slot entries cert = true)).
     {
       destruct Hevidence as
@@ -74888,7 +75001,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st =
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st =
       (outs, st', sent) ->
     In (MOutputOpened opened) outs ->
     inp = MInputOpenSlot opened.
@@ -74916,7 +75029,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           inversion Hhandler; subst; simpl in Hopened.
           destruct Hopened as
@@ -75038,7 +75151,7 @@ Section McpLivenessProofs.
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
           _ _ _ validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
           v inp (tn_state net0 v) =
@@ -75055,7 +75168,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st_before)
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
       exists st_after, sent.
@@ -75074,7 +75187,7 @@ Section McpLivenessProofs.
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
           _ _ _ validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
           v inp (tn_state net0 v) =
@@ -75091,7 +75204,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st_before)
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate v inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
       exists st_after, sent.
@@ -75498,6 +75611,7 @@ Section McpLivenessProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            decrypt_share recover_proposals
            valid_fast_commit_certificate
            valid_mvba_input valid_mvba_certificate
@@ -75512,6 +75626,7 @@ Section McpLivenessProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            decrypt_share recover_proposals
            valid_fast_commit_certificate
            valid_mvba_input valid_mvba_certificate
@@ -75563,7 +75678,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         all: inversion Hhandler_open; subst; clear Hhandler_open.
         all:
           eapply mcp_open_slot_and_skip_lower_completed_slot_not_skipped;
@@ -75595,7 +75710,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           inversion Hhandler_open; subst; clear Hhandler_open.
           simpl.
@@ -77111,7 +77226,7 @@ Section McpLivenessProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained).
+           valid_commit_vote valid_fast_commit_certificate retained).
       {
         inversion Hhandler; subst; clear Hhandler.
         simpl in Hcompleted_output.
@@ -77253,7 +77368,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     log_contains_vector pv (mls_log st') ->
     ~ log_contains_vector pv (mls_log st) ->
     In (MOutputLog (mls_log st')) outs.
@@ -77288,7 +77403,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           inversion Hhandler; subst; clear Hhandler.
           simpl.
@@ -77636,6 +77751,7 @@ Section McpLivenessProofs.
               (fallback_commit_vote_voter fallback_commit_vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -77650,6 +77766,7 @@ Section McpLivenessProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -77659,6 +77776,7 @@ Section McpLivenessProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote)
                commit_cert) eqn:Hcert_valid;
@@ -77711,6 +77829,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false)) eqn:Hguard;
@@ -77849,7 +77968,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         match goal with
@@ -77904,7 +78023,7 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _ _ _
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
         match goal with
@@ -82747,7 +82866,7 @@ Section McpLivenessProofs.
         FastCommitCert MvbaCert _ _ _
         validators decrypt_share recover_proposals
         sign_fallback_entry sign_commit_entries
-        valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+        valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
         v inp st_before = (outputs, st_after, sent) /\
       @tag_packets_from McpTimedParamsT
         (te_time ev) next_id v sent = (new_packets, next_id').
@@ -82804,7 +82923,7 @@ Section McpLivenessProofs.
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
           _ _ _ validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input valid_mvba_certificate byzantine_input_handler
           v inp (tn_state net0 v) = (outputs, d, sent)) in Hhandler.
       replace (tn_state net0 v) with
@@ -82819,7 +82938,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -82837,7 +82956,7 @@ Section McpLivenessProofs.
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
           _ _ _ validators decrypt_share recover_proposals
-          sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
+          sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
           valid_mvba_input valid_mvba_certificate byzantine_input_handler
           v inp (tn_state net0 v) = (outputs, d, sent)) in Hhandler.
       replace (tn_state net0 v) with
@@ -82852,7 +82971,7 @@ Section McpLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            v inp st_before)
         as [[outputs' st_after] sent'] eqn:Hhonest_handler.
       inversion Hhandler; subst; clear Hhandler.
@@ -82917,7 +83036,7 @@ Section McpLivenessProofs.
         (fun vote =>
            decidable.bool_decide (fallback_commit_vote_voter vote = v) &&
            fallback_commit_vote_matches
-             sign_fallback_entry sign_commit_entries s entries vote)
+             sign_fallback_entry sign_commit_entries valid_commit_vote s entries vote)
         votes
     with
     | Some _ => true
@@ -82930,7 +83049,7 @@ Section McpLivenessProofs.
       (votes : list (@FallbackCommitVoteRecord Validator Root Share Sig)) :
     List.map fallback_commit_vote_voter
       (select_fallback_commit_votes
-         sign_fallback_entry sign_commit_entries registered s entries votes) =
+         sign_fallback_entry sign_commit_entries valid_commit_vote registered s entries votes) =
     List.filter
       (mcp_liveness_fallback_commit_vote_available s entries votes)
       registered.
@@ -82945,7 +83064,7 @@ Section McpLivenessProofs.
          (fun vote =>
             decidable.bool_decide (fallback_commit_vote_voter vote = v) &&
             fallback_commit_vote_matches
-              sign_fallback_entry sign_commit_entries s entries vote)
+              sign_fallback_entry sign_commit_entries valid_commit_vote s entries vote)
          votes)
       as [vote|] eqn:Hfind; simpl.
     {
@@ -82973,9 +83092,9 @@ Section McpLivenessProofs.
       (vote : @FallbackCommitVoteRecord Validator Root Share Sig) :
     In vote
       (select_fallback_commit_votes
-         sign_fallback_entry sign_commit_entries registered s entries votes) ->
+         sign_fallback_entry sign_commit_entries valid_commit_vote registered s entries votes) ->
     fallback_commit_vote_matches
-      sign_fallback_entry sign_commit_entries s entries vote = true.
+      sign_fallback_entry sign_commit_entries valid_commit_vote s entries vote = true.
   Proof using Type.
     induction registered as [|v rest IH]; simpl.
     {
@@ -82987,7 +83106,7 @@ Section McpLivenessProofs.
             decidable.bool_decide
               (fallback_commit_vote_voter candidate = v) &&
             fallback_commit_vote_matches
-              sign_fallback_entry sign_commit_entries
+              sign_fallback_entry sign_commit_entries valid_commit_vote
               s entries candidate)
          votes)
       as [found|] eqn:Hfind.
@@ -83018,7 +83137,7 @@ Section McpLivenessProofs.
     List.NoDup
       (List.map fallback_commit_vote_voter
          (select_fallback_commit_votes
-            sign_fallback_entry sign_commit_entries
+            sign_fallback_entry sign_commit_entries valid_commit_vote
             registered s entries votes)).
   Proof using Type.
     intros Hnodup.
@@ -83088,11 +83207,11 @@ Section McpLivenessProofs.
         In vote votes /\
         fallback_commit_vote_voter vote = v /\
         fallback_commit_vote_matches
-          sign_fallback_entry sign_commit_entries s entries vote = true) ->
+          sign_fallback_entry sign_commit_entries valid_commit_vote s entries vote = true) ->
     length (List.filter node_is_honest registered) <=
     length
       (select_fallback_commit_votes
-         sign_fallback_entry sign_commit_entries registered s entries votes).
+         sign_fallback_entry sign_commit_entries valid_commit_vote registered s entries votes).
   Proof using Type.
     intros Havailable.
     rewrite <- List.length_map with
@@ -83109,7 +83228,7 @@ Section McpLivenessProofs.
             decidable.bool_decide
               (fallback_commit_vote_voter candidate = v) &&
             fallback_commit_vote_matches
-              sign_fallback_entry sign_commit_entries
+              sign_fallback_entry sign_commit_entries valid_commit_vote
               s entries candidate)
          votes)
       as [found|] eqn:Hfind.
@@ -83136,20 +83255,22 @@ Section McpLivenessProofs.
         In vote votes /\
         fallback_commit_vote_voter vote = v /\
         fallback_commit_vote_matches
-          sign_fallback_entry sign_commit_entries s entries vote = true) ->
+          sign_fallback_entry sign_commit_entries valid_commit_vote s entries vote = true) ->
     exists cert,
       try_fallback_commit_certificate
         validators sign_fallback_entry sign_commit_entries
+        valid_commit_vote
         s entries votes = Some cert /\
       fallback_commit_certificate_valid
         validators sign_fallback_entry sign_commit_entries
+        valid_commit_vote
         s entries cert = true.
   Proof using Type validators_nodup.
     intros Hquorum Havailable.
     set
       (cert :=
          select_fallback_commit_votes
-           sign_fallback_entry sign_commit_entries
+           sign_fallback_entry sign_commit_entries valid_commit_vote
            validators s entries votes).
     assert (Hlength : mcp_quorum_size validators <= length cert).
     {
@@ -83175,7 +83296,7 @@ Section McpLivenessProofs.
       (Hmatches :
         List.forallb
           (fallback_commit_vote_matches
-             sign_fallback_entry sign_commit_entries s entries)
+             sign_fallback_entry sign_commit_entries valid_commit_vote s entries)
           cert = true).
     {
       apply List.forallb_forall.
@@ -83188,6 +83309,7 @@ Section McpLivenessProofs.
       (Hvalid :
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true).
     {
       unfold fallback_commit_certificate_valid.
@@ -83896,7 +84018,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate me inp st = (outs, st', sent) ->
     mcp_liveness_fallback_commit_vote_present target vote st ->
     mcp_liveness_fallback_commit_vote_present target vote st'.
   Proof.
@@ -83933,7 +84055,7 @@ Section McpLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained) eqn:Hvalid.
+             valid_commit_vote valid_fast_commit_certificate retained) eqn:Hvalid.
         {
           destruct
             (finalize_retained_certificate
@@ -84394,6 +84516,7 @@ Section McpLivenessProofs.
                 true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter incoming_fallback_commit_vote)
               incoming_fallback_commit_vote = true /\
             active_participating msg_slot st = true));
@@ -84426,6 +84549,7 @@ Section McpLivenessProofs.
       destruct
         (try_fallback_commit_certificate
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            msg_slot
            (fallback_commit_vote_entries incoming_fallback_commit_vote)
            (mss_fallback_commit_votes slot_state))
@@ -84434,6 +84558,7 @@ Section McpLivenessProofs.
         destruct
           (fallback_commit_certificate_valid
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              msg_slot
              (fallback_commit_vote_entries incoming_fallback_commit_vote)
              fallback_cert') eqn:Hvalid.
@@ -84476,6 +84601,7 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               fallback_qc_slot fallback_entries fallback_cert = true /\
             slot_finalized fallback_qc_slot st = false /\
             slot_skipped fallback_qc_slot st = false));
@@ -84592,7 +84718,7 @@ Section McpLivenessProofs.
           (honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
@@ -84617,7 +84743,7 @@ Section McpLivenessProofs.
           (honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
           as [[outputs' st_after] sent'] eqn:Hhonest_handler.
         inversion Hhandler; subst; clear Hhandler.
@@ -85064,6 +85190,7 @@ Section McpLivenessProofs.
     validator_member validators (fallback_commit_vote_voter incoming) = true ->
     valid_fallback_commit_vote
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       (fallback_commit_vote_voter incoming) incoming = true ->
     active_participating (fallback_commit_vote_slot incoming) st = true ->
     @honest_net_handler
@@ -85125,6 +85252,7 @@ Section McpLivenessProofs.
     destruct
       (try_fallback_commit_certificate
          validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote
          (fallback_commit_vote_slot incoming)
          (fallback_commit_vote_entries incoming)
          (mss_fallback_commit_votes slot_state))
@@ -85133,6 +85261,7 @@ Section McpLivenessProofs.
       destruct
         (fallback_commit_certificate_valid
            validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            (fallback_commit_vote_slot incoming)
            (fallback_commit_vote_entries incoming) cert) eqn:Hcert_valid.
       {
@@ -85194,6 +85323,7 @@ Section McpLivenessProofs.
     validator_member validators (fallback_commit_vote_voter vote) = true ->
     valid_fallback_commit_vote
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       (fallback_commit_vote_voter vote) vote = true ->
     In ev_open tr ->
     mcp_event_outputs
@@ -85347,6 +85477,7 @@ Section McpLivenessProofs.
     validator_member validators (fallback_commit_vote_voter incoming) = true ->
     valid_fallback_commit_vote
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       (fallback_commit_vote_voter incoming) incoming = true ->
     active_participating (fallback_commit_vote_slot incoming) st = true ->
     mcp_honest_quorum validators node_is_honest ->
@@ -85360,7 +85491,7 @@ Section McpLivenessProofs.
                 (get_slot_state (fallback_commit_vote_slot incoming) st))) /\
         fallback_commit_vote_voter vote = v /\
         fallback_commit_vote_matches
-          sign_fallback_entry sign_commit_entries
+          sign_fallback_entry sign_commit_entries valid_commit_vote
           (fallback_commit_vote_slot incoming)
           (fallback_commit_vote_entries incoming) vote = true) ->
     @honest_net_handler
@@ -85421,26 +85552,41 @@ Section McpLivenessProofs.
 
   Lemma mcp_liveness_fallback_commit_vote_for_valid
       (s : SlotT) (entries : list EntryT) (v : Validator) :
+    valid_commit_vote v
+      (mkCommitVoteRecord
+         s v entries (sign_commit_entries v s entries)
+         (decrypt_share v s)) = true ->
     valid_fallback_commit_vote
-      sign_fallback_entry sign_commit_entries v
+      sign_fallback_entry sign_commit_entries valid_commit_vote v
       (mcp_liveness_fallback_commit_vote_for s entries v) = true.
   Proof.
+    intros Hcommit_valid.
     unfold mcp_liveness_fallback_commit_vote_for,
       valid_fallback_commit_vote.
-    apply decidable.bool_decide_eq_true_2.
-    repeat split; reflexivity.
+    rewrite decidable.bool_decide_eq_true_2.
+    {
+      exact Hcommit_valid.
+    }
+    {
+      repeat split; reflexivity.
+    }
   Qed.
 
   Lemma mcp_liveness_fallback_commit_vote_for_matches
       (s : SlotT) (entries : list EntryT) (v : Validator) :
+    valid_commit_vote v
+      (mkCommitVoteRecord
+         s v entries (sign_commit_entries v s entries)
+         (decrypt_share v s)) = true ->
     fallback_commit_vote_matches
-      sign_fallback_entry sign_commit_entries s entries
+      sign_fallback_entry sign_commit_entries valid_commit_vote s entries
       (mcp_liveness_fallback_commit_vote_for s entries v) = true.
   Proof.
+    intros Hcommit_valid.
     unfold fallback_commit_vote_matches.
     rewrite decidable.bool_decide_eq_true_2 by reflexivity.
     rewrite decidable.bool_decide_eq_true_2 by reflexivity.
-    rewrite mcp_liveness_fallback_commit_vote_for_valid.
+    rewrite mcp_liveness_fallback_commit_vote_for_valid by exact Hcommit_valid.
     reflexivity.
   Qed.
 
@@ -85623,7 +85769,7 @@ Section McpLivenessProofs.
                     (get_slot_state s st_before))) /\
             fallback_commit_vote_voter vote = v /\
             fallback_commit_vote_matches
-              sign_fallback_entry sign_commit_entries s entries vote = true).
+              sign_fallback_entry sign_commit_entries valid_commit_vote s entries vote = true).
     {
       intros v Hv_in Hv_honest.
       assert (Hv_filter : In v (List.filter node_is_honest validators)).
@@ -85676,6 +85822,9 @@ Section McpLivenessProofs.
         }
         {
           apply mcp_liveness_fallback_commit_vote_for_matches.
+          exact
+            (mcp_liveness_honest_commit_votes_verify
+               Henv (v:=latest_sender) s entries Hlatest_sender_honest).
         }
       }
       {
@@ -85689,10 +85838,13 @@ Section McpLivenessProofs.
         assert
           (Hvalid_v :
             valid_fallback_commit_vote
-              sign_fallback_entry sign_commit_entries v
+              sign_fallback_entry sign_commit_entries valid_commit_vote v
               (mcp_liveness_fallback_commit_vote_for s entries v) = true).
         {
           apply mcp_liveness_fallback_commit_vote_for_valid.
+          exact
+            (mcp_liveness_honest_commit_votes_verify
+               Henv (v:=v) s entries Hv_honest).
         }
         assert (Hopen_before_v : te_time ev_open < te_time ev).
         {
@@ -85772,6 +85924,9 @@ Section McpLivenessProofs.
         }
         {
           apply mcp_liveness_fallback_commit_vote_for_matches.
+          exact
+            (mcp_liveness_honest_commit_votes_verify
+               Henv (v:=v) s entries Hv_honest).
         }
       }
     }
@@ -85789,11 +85944,16 @@ Section McpLivenessProofs.
       (Hvalid_incoming :
         valid_fallback_commit_vote
           sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           (fallback_commit_vote_voter incoming) incoming = true).
     {
       subst incoming.
       simpl.
       apply mcp_liveness_fallback_commit_vote_for_valid.
+      exact
+        (mcp_liveness_honest_commit_votes_verify
+           Henv (v:=latest_sender) s (metablock_entries mb)
+           Hlatest_sender_honest).
     }
     rewrite Hpacket_dst, Hpacket_src, Hpacket_body in Hhandler.
     subst incoming entries deadline.
@@ -86759,7 +86919,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputOpenSlot opened) st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In (MOutputOpened opened) outs.
@@ -86780,7 +86940,7 @@ Section McpLivenessProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained).
+           valid_commit_vote valid_fast_commit_certificate retained).
       {
         intros Hhandler _Hcompleted.
         inversion Hhandler; subst.
@@ -86816,7 +86976,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       v (MInputOpenSlot opened) st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     S (last_log_slot_number (mls_log st)) <= slot_no ->
@@ -86850,7 +87010,7 @@ Section McpLivenessProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained)
+           valid_commit_vote valid_fast_commit_certificate retained)
         eqn:Hretained_valid.
       {
         pose proof
@@ -87297,6 +87457,7 @@ Section McpLivenessProofs.
                    Validator Payload Root Chunk MerkleProof Share Sig
                    FastCommitCert MvbaCert _ _ _
                  validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote
                  decrypt_share recover_proposals
                  valid_fast_commit_certificate
                    valid_mvba_input valid_mvba_certificate
@@ -87313,6 +87474,7 @@ Section McpLivenessProofs.
                    Validator Payload Root Chunk MerkleProof Share Sig
                    FastCommitCert MvbaCert _ _ _
                  validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote
                  decrypt_share recover_proposals
                  valid_fast_commit_certificate
                    valid_mvba_input valid_mvba_certificate

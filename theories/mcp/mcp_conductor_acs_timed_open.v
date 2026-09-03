@@ -187,7 +187,7 @@ Section McpConductorAcsTimedOpen.
       Validator Payload Root Share Sig FastCommitCert MvbaCert
       _ _ _ validators network_delta slot_at recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_certificate.
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_certificate.
 
   (**
     One concrete replay of a local ACS schedule request as a timed MCP open
@@ -306,6 +306,7 @@ Section McpConductorAcsTimedOpen.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate
       (replay_validator entry)
@@ -414,6 +415,7 @@ Section McpConductorAcsTimedOpen.
         (mcp_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate byzantine_input_handler
            (replay_validator entry)

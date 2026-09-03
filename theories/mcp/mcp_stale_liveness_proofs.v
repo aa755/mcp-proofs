@@ -3487,6 +3487,13 @@ Section McpStaleLivenessProofs.
       valid_vote_message v
         (vote_message_for decrypt_share sign_entry
            v phase_slot slot_state) = true) ->
+    (forall v phase_slot entries,
+      @honest_node Validator node_is_honest v ->
+      valid_commit_vote v
+        (mkCommitVoteRecord
+           phase_slot v entries
+           (sign_commit_entries v phase_slot entries)
+           (decrypt_share v phase_slot)) = true) ->
     mcp_honest_fallback_packets_verify tr ->
     mcp_stale_proposal_cutoff GST timer_lag open_cutoff s <=
       callback_deadline ->
@@ -3512,7 +3519,7 @@ Section McpStaleLivenessProofs.
     intros Hexec Hclock Hreliable Hquorum Hreceiver_honest
       Hreceiver_in Hwatched Hopened Hopenings_scheduled
       Hnot_completed Hnot_skipped Hreceiver_not_skipped
-      Hvalid_vote Htrace Hproposal_before_callback Hcallback_end
+      Hvalid_vote Hvalid_commit Htrace Hproposal_before_callback Hcallback_end
       Hmvba Hmvba_deadline Hdelivery_deadline Hdelivery_end.
     set
       (proposal_cutoff :=
@@ -3664,7 +3671,10 @@ Section McpStaleLivenessProofs.
          (tr:=tr) (net:=net) (s:=s)
          (receiver:=receiver) (mb:=mb)
          Hexec Hreliable Hwatched Hreceiver_honest Hreceiver_in
-         Hquorum Hcommon Hparticipating Hproposed Hopened_proposal
+         Hquorum
+         (fun v Hhonest =>
+            Hvalid_commit v s (metablock_entries mb) Hhonest)
+         Hcommon Hparticipating Hproposed Hopened_proposal
          Hopenings_scheduled Hnot_completed Hnot_skipped
          Hreceiver_not_skipped
          (Nat.le_max_l _ _) (Nat.le_refl _)

@@ -693,18 +693,19 @@ Section CadenceConcreteSafety.
 
   Let cadence_valid_commit_vote :
       Validator -> CommitVoteRecordT -> bool :=
-    concrete_valid_commit_vote cadence_validator_sign_commit_entries.
+    concrete_valid_share_commit_vote
+      decrypt_share cadence_validator_sign_commit_entries.
 
   Let cadence_valid_fast_commit_certificate :
       SlotT -> list EntryT -> FastCommitCertT -> bool :=
-    fast_commit_certificate_valid
-      validators cadence_validator_sign_commit_entries.
+    transferable_fast_commit_certificate_valid
+      validators decrypt_share cadence_validator_sign_commit_entries.
 
   Let cadence_try_fast_commit_certificate :
       SlotT -> list EntryT -> list CommitVoteRecordT ->
       option FastCommitCertT :=
-    try_concrete_fast_commit_certificate
-      validators cadence_validator_sign_commit_entries.
+    try_transferable_fast_commit_certificate
+      validators decrypt_share cadence_validator_sign_commit_entries.
 
   Let cadence_valid_fast_metablock : MetaBlockT -> bool :=
     concrete_valid_fast_metablock validators cadence_validator_sign_entry.
@@ -2545,6 +2546,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -2589,6 +2591,7 @@ Section CadenceConcreteSafety.
             (retained_finalization_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                cadence_valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -3465,6 +3468,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot vote)
             (fallback_commit_vote_entries vote)
             (mss_fallback_commit_votes slot_state))
@@ -3474,6 +3478,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot vote)
               (fallback_commit_vote_entries vote) fallback_cert)
             eqn:Hvalid.
@@ -3662,7 +3667,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert))
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate me s chorus =
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timer_commands) ->
     cadence_local_state_signatures_safe tr t chorus ->
     cadence_local_state_signatures_safe tr t chorus'.
@@ -3685,6 +3690,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
@@ -3734,7 +3740,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert))
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target scheduled chorus =
       (outputs, chorus', sent, timer_commands) ->
     cadence_local_state_signatures_safe tr t chorus ->
@@ -3753,7 +3759,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_chorus_slot
             (MvbaCert:=MvbaCert)
-            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
             me
             (periodic_slot_schedule
                network_delta slot_period slot_proposers_at slot_number)
@@ -3763,7 +3769,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
             (MvbaCert:=MvbaCert)
-            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
             me target rest head_chorus)
           as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
           eqn:Hrest.
@@ -3780,7 +3786,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
             (MvbaCert:=MvbaCert)
-            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
             me target rest chorus)
           as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
           eqn:Hrest.
@@ -3897,6 +3903,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler_full
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
@@ -3917,6 +3924,7 @@ Section CadenceConcreteSafety.
           decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -3942,6 +3950,7 @@ Section CadenceConcreteSafety.
           decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -4019,7 +4028,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timer_commands) ->
@@ -4079,7 +4088,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
@@ -4171,6 +4180,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
@@ -4191,6 +4201,7 @@ Section CadenceConcreteSafety.
           decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -4208,6 +4219,7 @@ Section CadenceConcreteSafety.
           decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -4384,6 +4396,7 @@ Section CadenceConcreteSafety.
         (cadence_honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           conductor_config acs_decision_delay me inp honest_state)
@@ -4503,7 +4516,7 @@ Section CadenceConcreteSafety.
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_fallback_slot
           cadence_validator_sign_commit_entries
-          cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+          cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input
           cadence_try_fallback_metablock conductor_config acs_decision_delay
           now me tm honest_state)
@@ -6458,6 +6471,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert)) :
     honest_input_handler validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -6508,6 +6522,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate retained)
           eqn:Hvalid.
         {
@@ -6704,19 +6719,22 @@ Section CadenceConcreteSafety.
       cert.
   Proof.
     intros Hvotes Htry.
-    unfold cadence_try_fast_commit_certificate in Htry.
-    unfold try_concrete_fast_commit_certificate in Htry.
+    unfold cadence_try_fast_commit_certificate,
+      try_transferable_fast_commit_certificate in Htry.
     remember
       (List.filter
          (fun vote =>
             validator_member validators (commit_vote_voter vote) &&
             fast_commit_vote_matches
-              cadence_validator_sign_commit_entries s entries vote)
+              cadence_validator_sign_commit_entries s entries vote &&
+            concrete_valid_share_commit_vote
+              decrypt_share cadence_validator_sign_commit_entries
+              (commit_vote_voter vote) vote)
          votes)
       as filtered eqn:Hfiltered in Htry.
     destruct
-      (fast_commit_certificate_valid
-         validators cadence_validator_sign_commit_entries
+      (transferable_fast_commit_certificate_valid
+         validators decrypt_share cadence_validator_sign_commit_entries
          s entries filtered); try discriminate.
     inversion Htry; subst cert; clear Htry.
     apply Forall_forall.
@@ -6740,7 +6758,7 @@ Section CadenceConcreteSafety.
       votes ->
     try_fallback_commit_certificate
       validators cadence_validator_sign_fallback_entry
-      cadence_validator_sign_commit_entries s entries votes = Some cert ->
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote s entries votes = Some cert ->
     Forall
       (fun vote =>
         @FallbackCommitVoteRecord_R Validator Root Share Sig Sig
@@ -6754,12 +6772,13 @@ Section CadenceConcreteSafety.
     remember
       (select_fallback_commit_votes
          cadence_validator_sign_fallback_entry
-         cadence_validator_sign_commit_entries validators s entries votes)
+         cadence_validator_sign_commit_entries cadence_valid_commit_vote
+         validators s entries votes)
       as filtered eqn:Hfiltered in Htry.
     destruct
       (fallback_commit_certificate_valid
          validators cadence_validator_sign_fallback_entry
-         cadence_validator_sign_commit_entries s entries filtered);
+         cadence_validator_sign_commit_entries cadence_valid_commit_vote s entries filtered);
       try discriminate.
     inversion Htry; subst cert; clear Htry.
     subst filtered.
@@ -6778,7 +6797,8 @@ Section CadenceConcreteSafety.
               (fallback_commit_vote_voter candidate = validator) &&
             fallback_commit_vote_matches
               cadence_validator_sign_fallback_entry
-              cadence_validator_sign_commit_entries s entries candidate)
+              cadence_validator_sign_commit_entries cadence_valid_commit_vote
+              s entries candidate)
          votes) as [selected |] eqn:Hfind.
     {
       destruct Hin as [Hin | Hin].
@@ -7240,6 +7260,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state))
@@ -7249,6 +7270,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert)
             eqn:Hvalid.
@@ -7759,6 +7781,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state))
@@ -7768,6 +7791,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert).
           {
@@ -8234,6 +8258,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       me s chorus = (outputs, chorus', sent, timer_commands) ->
     mls_finalization_certificates chorus' =
@@ -8256,6 +8281,7 @@ Section CadenceConcreteSafety.
         (retained_finalization_certificate_valid
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate cert).
       {
         destruct
@@ -8296,6 +8322,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       me s chorus = (outputs, chorus', sent, timer_commands) ->
     cadence_local_state_signatures_safe tr t chorus ->
@@ -8330,6 +8357,7 @@ Section CadenceConcreteSafety.
         (retained_finalization_certificate_valid
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate cert).
       {
         destruct
@@ -8394,7 +8422,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert))
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target scheduled chorus =
       (outputs, chorus', sent, timer_commands) ->
     mls_finalization_certificates chorus' =
@@ -8411,14 +8439,14 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_chorus_slot
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
            me (acs_slot_at conductor_config slot_number) chorus)
         as [[[head_outputs head_chorus] head_sent] head_timers]
         eqn:Hhead.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me target rest head_chorus)
         as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
         eqn:Hrest.
@@ -8427,6 +8455,7 @@ Section CadenceConcreteSafety.
            validators network_delta phase_gap clock_epsilon recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            me
            (periodic_slot_schedule
@@ -8446,7 +8475,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me target rest chorus)
         as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
         eqn:Hrest.
@@ -8469,6 +8498,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate cadence_valid_mvba_input
       valid_mvba_certificate me inp st = (outputs, st', sent) ->
     mls_finalization_certificates st' =
@@ -8511,6 +8541,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate retained).
         {
           destruct
@@ -8755,6 +8786,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler_full
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate cadence_valid_mvba_input
       valid_mvba_certificate conductor_config acs_decision_delay
       me inp st = (outputs, st', sent, timer_commands) ->
@@ -8770,6 +8802,7 @@ Section CadenceConcreteSafety.
            validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me (MInputProposal proposal)
            (cls_chorus st))
@@ -8788,6 +8821,7 @@ Section CadenceConcreteSafety.
            validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me (MInputMvbaDecision s mb cert)
            (cls_chorus st))
@@ -8853,7 +8887,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -8900,6 +8934,7 @@ Section CadenceConcreteSafety.
            validators network_delta phase_gap clock_epsilon recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
@@ -8952,7 +8987,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert))
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target scheduled chorus =
       (outputs, chorus', sent, timer_commands) ->
     cadence_local_state_signatures_safe tr t chorus ->
@@ -8977,14 +9012,14 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_chorus_slot
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
            me (acs_slot_at conductor_config slot_number) chorus)
         as [[[head_outputs head_chorus] head_sent] head_timers]
         eqn:Hhead.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me target rest head_chorus)
         as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
         eqn:Hrest.
@@ -8993,6 +9028,7 @@ Section CadenceConcreteSafety.
            validators network_delta phase_gap clock_epsilon recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            me
            (periodic_slot_schedule
@@ -9052,7 +9088,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me target rest chorus)
         as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
         eqn:Hrest.
@@ -9213,7 +9249,7 @@ Section CadenceConcreteSafety.
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
     cadence_honest_input_handler_full
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-      cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
       valid_mvba_certificate conductor_config acs_decision_delay
       me inp st = (outputs, st', sent, timer_commands) ->
     cadence_local_state_signatures_safe tr t (cls_chorus st) ->
@@ -9236,7 +9272,7 @@ Section CadenceConcreteSafety.
       destruct
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-           cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me (MInputProposal proposal)
            (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -9273,7 +9309,7 @@ Section CadenceConcreteSafety.
       destruct
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-           cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me (MInputMvbaDecision s mb cert)
            (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -9384,7 +9420,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -9468,7 +9504,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
@@ -9674,7 +9710,7 @@ Section CadenceConcreteSafety.
           (honest_input_handler
              (FastCommitCert:=FastCommitCertT)
              validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-             cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+             cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
              valid_mvba_certificate me (MInputProposal proposal)
              (cls_chorus honest_state))
           as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -9711,7 +9747,7 @@ Section CadenceConcreteSafety.
           (honest_input_handler
              (FastCommitCert:=FastCommitCertT)
              validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-             cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+             cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
              valid_mvba_certificate me (MInputMvbaDecision s mb cert)
              (cls_chorus honest_state))
           as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -9923,7 +9959,7 @@ Section CadenceConcreteSafety.
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_fallback_slot
            cadence_validator_sign_commit_entries
-           cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+           cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input
            cadence_try_fallback_metablock
            conductor_config acs_decision_delay
@@ -10077,6 +10113,7 @@ Section CadenceConcreteSafety.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate conductor_config acs_decision_delay
            me inp honest_state)
@@ -10092,6 +10129,7 @@ Section CadenceConcreteSafety.
              (FastCommitCert:=FastCommitCertT)
              validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate cadence_valid_mvba_input
              valid_mvba_certificate me (MInputProposal proposal)
              (cls_chorus honest_state))
@@ -10110,6 +10148,7 @@ Section CadenceConcreteSafety.
              (FastCommitCert:=FastCommitCertT)
              validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate cadence_valid_mvba_input
              valid_mvba_certificate me (MInputMvbaDecision s mb cert)
              (cls_chorus honest_state))
@@ -10215,7 +10254,7 @@ Section CadenceConcreteSafety.
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_fallback_slot
            cadence_validator_sign_commit_entries
-           cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+           cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input
            cadence_try_fallback_metablock
            conductor_config acs_decision_delay
@@ -11416,6 +11455,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert)) :
     honest_input_handler validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -11452,6 +11492,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate retained).
         {
           destruct
@@ -11916,6 +11957,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot vote)
             (fallback_commit_vote_entries vote)
             (mss_fallback_commit_votes slot_state))
@@ -11925,6 +11967,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot vote)
               (fallback_commit_vote_entries vote) fallback_cert).
           {
@@ -12311,7 +12354,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert))
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate me s chorus =
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timer_commands) ->
     Forall
       (fun output =>
@@ -12337,6 +12380,7 @@ Section CadenceConcreteSafety.
         (retained_finalization_certificate_valid
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate retained).
       {
         destruct
@@ -12445,7 +12489,7 @@ Section CadenceConcreteSafety.
           FastCommitCertT MvbaCert))
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target scheduled chorus =
       (outputs, chorus', sent, timer_commands) ->
     Forall
@@ -12467,14 +12511,14 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_chorus_slot
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
           me (acs_slot_at conductor_config slot_number) chorus)
         as [[[head_outputs head_chorus] head_sent] head_timers]
         eqn:Hhead.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me target rest head_chorus)
         as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
         eqn:Hrest.
@@ -12483,6 +12527,7 @@ Section CadenceConcreteSafety.
            validators network_delta phase_gap clock_epsilon recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            me
            (periodic_slot_schedule
@@ -12507,7 +12552,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me target rest chorus)
         as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
         eqn:Hrest.
@@ -12633,6 +12678,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler_full
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
@@ -12650,6 +12696,7 @@ Section CadenceConcreteSafety.
           decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -12665,6 +12712,7 @@ Section CadenceConcreteSafety.
           decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -12733,7 +12781,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timer_commands) ->
@@ -12795,7 +12843,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
@@ -12952,7 +13000,7 @@ Section CadenceConcreteSafety.
           (honest_input_handler
             (FastCommitCert:=FastCommitCertT)
             validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-            cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
             valid_mvba_certificate me (MInputProposal proposal)
             (cls_chorus honest_state))
           as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -12966,7 +13014,7 @@ Section CadenceConcreteSafety.
           (honest_input_handler
             (FastCommitCert:=FastCommitCertT)
             validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-            cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
             valid_mvba_certificate me (MInputMvbaDecision s mb cert)
             (cls_chorus honest_state))
           as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -13121,7 +13169,7 @@ Section CadenceConcreteSafety.
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_fallback_slot
           cadence_validator_sign_commit_entries
-          cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+          cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input
           cadence_try_fallback_metablock
           conductor_config acs_decision_delay
@@ -13256,7 +13304,7 @@ Section CadenceConcreteSafety.
           (cadence_honest_input_handler
             (FastCommitCert:=FastCommitCertT)
             validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-            cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
             valid_mvba_certificate conductor_config acs_decision_delay
             me (CInputProposal proposal) honest_state)
           as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
@@ -13268,7 +13316,7 @@ Section CadenceConcreteSafety.
           (cadence_honest_input_handler
             (FastCommitCert:=FastCommitCertT)
             validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-            cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
             valid_mvba_certificate conductor_config acs_decision_delay
             me (CInputMvbaDecision now s mb cert) honest_state)
           as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
@@ -13349,7 +13397,7 @@ Section CadenceConcreteSafety.
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_fallback_slot
           cadence_validator_sign_commit_entries
-          cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+          cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input
           cadence_try_fallback_metablock
           conductor_config acs_decision_delay
@@ -14872,6 +14920,10 @@ Section CadenceConcreteSafety.
   Proof.
     intros Hregistered Hbinding Hbyzantine_bound
       Hvalid Hvalid' Hsafe Hsafe'.
+    unfold cadence_valid_fast_commit_certificate,
+      transferable_fast_commit_certificate_valid in Hvalid, Hvalid'.
+    apply andb_true_iff in Hvalid as [Hvalid _].
+    apply andb_true_iff in Hvalid' as [Hvalid' _].
     pose proof
       (fast_commit_certificate_valid_facts
         validators cadence_validator_sign_commit_entries
@@ -15609,6 +15661,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -15649,6 +15702,7 @@ Section CadenceConcreteSafety.
             (retained_finalization_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               cadence_valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -15849,7 +15903,7 @@ Section CadenceConcreteSafety.
       (sent : list (Validator * McpMessageT))
       (commands : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate me opened st =
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate me opened st =
       (outputs, st', sent, commands) ->
     mss_path_vote (get_slot_state target st') =
     mss_path_vote (get_slot_state target st).
@@ -15872,6 +15926,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
@@ -15911,7 +15966,7 @@ Section CadenceConcreteSafety.
       (sent : list (Validator * McpMessageT))
       (commands : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
     mss_path_vote (get_slot_state target st') =
@@ -15930,14 +15985,14 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_chorus_slot
             (MvbaCert:=MvbaCert)
-            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate me
+            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate me
             (acs_slot_at conductor_config slot_no) st)
           as [[[first_outputs first_state] first_sent] first_commands]
           eqn:Hfirst.
         destruct
           (cadence_open_scheduled_prefix
             (MvbaCert:=MvbaCert)
-            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest first_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
           eqn:Hrest.
@@ -15946,6 +16001,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon
             recover_proposals cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate me
             (periodic_slot_schedule
               network_delta slot_period slot_proposers_at slot_no)
@@ -15964,7 +16020,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
             (MvbaCert:=MvbaCert)
-            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+            validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
           eqn:Hrest.
@@ -16404,6 +16460,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot vote)
             (fallback_commit_vote_entries vote)
             (mss_fallback_commit_votes slot_state))
@@ -16413,6 +16470,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot vote)
               (fallback_commit_vote_entries vote) commit_cert) eqn:Hvalid.
           {
@@ -16578,6 +16636,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -16594,6 +16653,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -16608,6 +16668,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -16672,7 +16733,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -16720,7 +16781,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -16830,6 +16891,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
         validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input valid_mvba_certificate
         conductor_config acs_decision_delay me inp st)
@@ -16893,7 +16955,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock
         conductor_config acs_decision_delay
@@ -18473,6 +18535,7 @@ Section CadenceConcreteSafety.
         (try_fallback_commit_certificate
           validators cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           (fallback_commit_vote_slot incoming_fallback_commit_vote)
           (fallback_commit_vote_entries incoming_fallback_commit_vote)
           (mss_fallback_commit_votes slot_state))
@@ -18482,6 +18545,7 @@ Section CadenceConcreteSafety.
           (fallback_commit_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot incoming_fallback_commit_vote)
             (fallback_commit_vote_entries incoming_fallback_commit_vote)
             fallback_commit_cert) eqn:Hvalid.
@@ -18858,6 +18922,7 @@ Section CadenceConcreteSafety.
         (try_fallback_commit_certificate
           validators cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           (fallback_commit_vote_slot incoming_fallback_commit_vote)
           (fallback_commit_vote_entries incoming_fallback_commit_vote)
           (mss_fallback_commit_votes slot_state))
@@ -18867,6 +18932,7 @@ Section CadenceConcreteSafety.
           (fallback_commit_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot incoming_fallback_commit_vote)
             (fallback_commit_vote_entries incoming_fallback_commit_vote)
             fallback_commit_cert) eqn:Hvalid.
@@ -19450,6 +19516,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       me s st = (outputs, st', sent, commands) ->
     In (dst, msg) sent ->
@@ -19476,6 +19543,7 @@ Section CadenceConcreteSafety.
         (retained_finalization_certificate_valid
           validators cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate cert).
       {
         destruct
@@ -19533,6 +19601,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
@@ -19560,6 +19629,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate
             me (acs_slot_at conductor_config slot_no) st)
           as [[[open_outputs open_state] open_sent] open_commands]
@@ -19569,6 +19639,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest open_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -19589,6 +19660,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -19810,7 +19882,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -19858,7 +19930,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -19924,7 +19996,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -19990,7 +20062,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -20050,6 +20122,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me (MInputOpenSlot s) st = (outputs, st', sent) ->
@@ -20058,6 +20131,7 @@ Section CadenceConcreteSafety.
         validators network_delta phase_gap clock_epsilon recover_proposals
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate
         me s st =
         (outputs, st', sent, commands).
@@ -20081,6 +20155,7 @@ Section CadenceConcreteSafety.
         (retained_finalization_certificate_valid
           validators cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate cert).
       {
         destruct
@@ -20114,6 +20189,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -20190,6 +20266,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -20205,6 +20282,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -20226,6 +20304,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -20288,6 +20367,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -20312,6 +20392,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -20334,6 +20415,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -20549,6 +20631,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
         validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input valid_mvba_certificate
         conductor_config acs_decision_delay me inp st)
@@ -20603,7 +20686,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock
         conductor_config acs_decision_delay
@@ -20644,7 +20727,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock
         conductor_config acs_decision_delay
@@ -21283,7 +21366,7 @@ Section CadenceConcreteSafety.
       (cert : list FallbackCommitVoteRecordT) :
       fallback_commit_certificate_valid
         validators cadence_validator_sign_fallback_entry
-        cadence_validator_sign_commit_entries s entries cert = true ->
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote s entries cert = true ->
       pv = recover_proposals s entries ->
       (forall dst,
         In dst validators ->
@@ -21658,6 +21741,7 @@ Section CadenceConcreteSafety.
             valid_fallback_commit_vote
               cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_voter vote) vote = true /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         cbn in Hhandler.
@@ -21673,6 +21757,7 @@ Section CadenceConcreteSafety.
         (try_fallback_commit_certificate
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            (fallback_commit_vote_slot vote)
            (fallback_commit_vote_entries vote)
            (mss_fallback_commit_votes slot_state))
@@ -21686,6 +21771,7 @@ Section CadenceConcreteSafety.
         (fallback_commit_certificate_valid
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            (fallback_commit_vote_slot vote)
            (fallback_commit_vote_entries vote) cert)
         eqn:Hvalid;
@@ -21714,6 +21800,7 @@ Section CadenceConcreteSafety.
            (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               qc_slot qc_entries qc_cert = true /\
             slot_finalized qc_slot st = false /\
             slot_skipped qc_slot st = false))
@@ -21757,6 +21844,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       me s st = (outputs, st', sent, commands) ->
     In (MOutputFinalized pv) outputs ->
@@ -21784,6 +21872,7 @@ Section CadenceConcreteSafety.
       (retained_finalization_certificate_valid
         validators cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate cert) eqn:Hvalid.
     2: {
       inversion Hopen; subst.
@@ -21850,6 +21939,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
@@ -21873,6 +21963,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate
             me (acs_slot_at conductor_config slot_no) st)
           as [[[open_outputs open_state] open_sent] open_commands]
@@ -21882,6 +21973,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest open_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -21995,6 +22087,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -22155,7 +22248,7 @@ Section CadenceConcreteSafety.
     (forall s, inp <> MInputOpenSlot s) ->
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-      cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
       valid_mvba_certificate me inp st = (outputs, st', sent) ->
     ~ In (MOutputFinalized pv) outputs.
   Proof.
@@ -22196,7 +22289,7 @@ Section CadenceConcreteSafety.
       (pv : @ProposalVector Validator Payload) :
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-      cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
       valid_mvba_certificate conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     ~ In (COutputChorus (MOutputFinalized pv)) outputs.
@@ -22207,7 +22300,7 @@ Section CadenceConcreteSafety.
       destruct
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-           cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me (MInputProposal proposal)
            (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -22228,7 +22321,7 @@ Section CadenceConcreteSafety.
       destruct
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-           cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me (MInputMvbaDecision s mb cert)
            (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -22272,7 +22365,7 @@ Section CadenceConcreteSafety.
     destruct
       (cadence_honest_input_handler
          validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
-         cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+         cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate cadence_valid_mvba_input
          valid_mvba_certificate conductor_config acs_decision_delay
          me inp st)
       as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
@@ -22329,7 +22422,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timer_commands) ->
@@ -22410,6 +22503,7 @@ Section CadenceConcreteSafety.
           validators network_delta phase_gap clock_epsilon recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate conductor_config
           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
           (cls_chorus st))
@@ -22494,7 +22588,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock conductor_config acs_decision_delay
         now me tm st)
@@ -22526,7 +22620,7 @@ Section CadenceConcreteSafety.
       (cert : list FallbackCommitVoteRecordT) :
       fallback_commit_certificate_valid
         validators cadence_validator_sign_fallback_entry
-        cadence_validator_sign_commit_entries s entries cert = true ->
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote s entries cert = true ->
       pv = recover_proposals s entries ->
       (forall dst,
         In dst validators ->
@@ -23278,6 +23372,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -23317,6 +23412,7 @@ Section CadenceConcreteSafety.
             (retained_finalization_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               cadence_valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -23770,6 +23866,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot vote)
             (fallback_commit_vote_entries vote)
             (mss_fallback_commit_votes slot_state))
@@ -23779,6 +23876,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot vote)
               (fallback_commit_vote_entries vote) commit_cert) eqn:Hvalid.
           {
@@ -23969,6 +24067,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -23984,6 +24083,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -23998,6 +24098,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -24055,6 +24156,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       me opened st = (outputs, st', sent, commands) ->
     mss_own_vote_sent (get_slot_state target st) = true ->
@@ -24078,6 +24180,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
@@ -24120,6 +24223,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
@@ -24143,6 +24247,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate
             me (acs_slot_at conductor_config slot_no) st)
           as [[[first_outputs first_state] first_sent] first_commands]
@@ -24153,6 +24258,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest first_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -24179,6 +24285,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -24205,7 +24312,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, commands) ->
@@ -24250,7 +24357,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -24357,6 +24464,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
         validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input valid_mvba_certificate
         conductor_config acs_decision_delay me inp st)
@@ -24419,7 +24527,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock conductor_config acs_decision_delay
         now me tm st)
@@ -25139,6 +25247,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -25179,6 +25288,7 @@ Section CadenceConcreteSafety.
             (retained_finalization_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               cadence_valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -25613,6 +25723,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot vote)
             (fallback_commit_vote_entries vote)
             (mss_fallback_commit_votes slot_state))
@@ -25622,6 +25733,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot vote)
               (fallback_commit_vote_entries vote) commit_cert) eqn:Hvalid.
           {
@@ -25793,6 +25905,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -25809,6 +25922,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputProposal proposal) (cls_chorus st))
@@ -25823,6 +25937,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
           validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate
           cadence_valid_mvba_input valid_mvba_certificate
           me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -25855,6 +25970,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       me opened st = (outputs, st', sent, commands) ->
     mss_own_vote_sent (get_slot_state target st) = true ->
@@ -25879,6 +25995,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
@@ -25921,6 +26038,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
@@ -25945,6 +26063,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate
             me (acs_slot_at conductor_config slot_no) st)
           as [[[first_outputs first_state] first_sent] first_commands]
@@ -25955,6 +26074,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest first_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -25976,6 +26096,7 @@ Section CadenceConcreteSafety.
             validators network_delta phase_gap clock_epsilon recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate conductor_config
             me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
@@ -26002,7 +26123,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, commands) ->
@@ -26051,6 +26172,7 @@ Section CadenceConcreteSafety.
           validators network_delta phase_gap clock_epsilon recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
@@ -26163,6 +26285,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
         validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input valid_mvba_certificate
         conductor_config acs_decision_delay me inp st)
@@ -26237,7 +26360,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock conductor_config acs_decision_delay
         now me tm st)
@@ -27304,6 +27427,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot incoming_fallback_commit_vote)
             (fallback_commit_vote_entries incoming_fallback_commit_vote)
             (mss_fallback_commit_votes slot_state)) as [commit_cert |].
@@ -27312,6 +27436,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot incoming_fallback_commit_vote)
               (fallback_commit_vote_entries incoming_fallback_commit_vote)
               commit_cert).
@@ -27532,7 +27657,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -27608,7 +27733,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -27754,7 +27879,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock
         conductor_config acs_decision_delay
@@ -28539,6 +28664,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot incoming_fallback_commit_vote)
             (fallback_commit_vote_entries incoming_fallback_commit_vote)
             (mss_fallback_commit_votes slot_state)) as [commit_cert |].
@@ -28547,6 +28673,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_slot incoming_fallback_commit_vote)
               (fallback_commit_vote_entries incoming_fallback_commit_vote)
               commit_cert).
@@ -28721,7 +28848,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -28781,7 +28908,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -28893,7 +29020,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock
         conductor_config acs_decision_delay
@@ -29222,7 +29349,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -29320,6 +29447,7 @@ Section CadenceConcreteSafety.
           validators network_delta phase_gap clock_epsilon recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
@@ -29402,7 +29530,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock
         conductor_config acs_decision_delay
@@ -30416,6 +30544,9 @@ Section CadenceConcreteSafety.
       tr t s entries (cadence_fast_commit_authentication cert).
   Proof.
     intros Hvalid Hsafe.
+    unfold cadence_valid_fast_commit_certificate,
+      transferable_fast_commit_certificate_valid in Hvalid.
+    apply andb_true_iff in Hvalid as [Hvalid _].
     destruct
       (fast_commit_certificate_valid_facts
         validators cadence_validator_sign_commit_entries
@@ -30451,7 +30582,7 @@ Section CadenceConcreteSafety.
       (cert : list FallbackCommitVoteRecordT) :
     fallback_commit_certificate_valid
       validators cadence_validator_sign_fallback_entry
-      cadence_validator_sign_commit_entries s entries cert = true ->
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote s entries cert = true ->
     cadence_fallback_commit_certificate_safe tr t cert ->
     cadence_commit_authentication_quorum
       tr t s entries (cadence_fallback_commit_authentication cert).
@@ -30461,6 +30592,7 @@ Section CadenceConcreteSafety.
       (fallback_commit_certificate_valid_facts
         validators cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         s entries cert Hvalid)
       as [Hquorum [Hnodup Hfacts]].
     unfold cadence_commit_authentication_quorum,
@@ -30593,6 +30725,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
         validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
+        cadence_valid_commit_vote
         cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input valid_mvba_certificate
         conductor_config acs_decision_delay me inp st)
@@ -30925,7 +31058,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, commands) ->
@@ -30970,7 +31103,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
           (MvbaCert:=MvbaCert)
-          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+          validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
           me (slot_number open_slot)
           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
@@ -31044,7 +31177,7 @@ Section CadenceConcreteSafety.
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_fallback_slot
         cadence_validator_sign_commit_entries
-        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
         cadence_valid_mvba_input
         cadence_try_fallback_metablock conductor_config acs_decision_delay
         now me tm st)
@@ -31331,6 +31464,7 @@ Section CadenceConcreteSafety.
         (try_fallback_commit_certificate
           validators cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
+          cadence_valid_commit_vote
           (fallback_commit_vote_slot incoming_fallback_commit_vote)
           (fallback_commit_vote_entries incoming_fallback_commit_vote)
           (mss_fallback_commit_votes slot_state)) as [commit_cert |].
@@ -31339,6 +31473,7 @@ Section CadenceConcreteSafety.
           (fallback_commit_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             (fallback_commit_vote_slot incoming_fallback_commit_vote)
             (fallback_commit_vote_entries incoming_fallback_commit_vote)
             commit_cert).
@@ -33397,7 +33532,7 @@ Section CadenceConcreteSafety.
       (sent : list (Validator * McpMessageT))
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate me s chorus =
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
     exact_opened_slots_source chorus outputs chorus'.
   Proof.
@@ -33421,6 +33556,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
             validators cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
+            cadence_valid_commit_vote
             cadence_valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
@@ -33502,7 +33638,7 @@ Section CadenceConcreteSafety.
       (sent : list (Validator * McpMessageT))
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
       (outputs, chorus', sent, timers) ->
     exact_opened_slots_source chorus outputs chorus'.
@@ -33524,13 +33660,13 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_chorus_slot
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate me
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
           as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
         destruct
           (cadence_open_scheduled_prefix
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
           as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
         inversion Hprefix; subst; clear Hprefix.
@@ -33548,7 +33684,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
           as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
         inversion Hprefix; subst; clear Hprefix.
@@ -33689,6 +33825,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
@@ -33703,6 +33840,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -33733,6 +33871,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -33797,7 +33936,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -33851,7 +33990,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
@@ -34888,6 +35027,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -34932,6 +35072,7 @@ Section CadenceConcreteSafety.
             (retained_finalization_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                cadence_valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
@@ -35396,6 +35537,7 @@ Section CadenceConcreteSafety.
             valid_fallback_commit_vote
               cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_voter vote) vote = true /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         cbn in Hhandler.
@@ -35408,6 +35550,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state))
@@ -35421,6 +35564,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert);
             cbn in Hhandler.
@@ -35477,6 +35621,7 @@ Section CadenceConcreteSafety.
            (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
@@ -35682,7 +35827,7 @@ Section CadenceConcreteSafety.
       (timers : list (timer_command McpTimerT))
       (pv : @ProposalVector Validator Payload) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       me s st = (outputs, st', sent, timers) ->
     In pv (mls_finalized_vectors st') ->
     In pv (mls_finalized_vectors st) \/
@@ -35707,6 +35852,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate retained)
           eqn:Hvalid.
         {
@@ -35796,7 +35942,7 @@ Section CadenceConcreteSafety.
       (timers : list (timer_command McpTimerT))
       (pv : @ProposalVector Validator Payload) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, timers) ->
     In pv (mls_finalized_vectors st') ->
@@ -35819,13 +35965,13 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_chorus_slot
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
              me (acs_slot_at conductor_config slot_no) st)
           as [[[open_outputs open_state] open_sent] open_timers] eqn:Hopen.
         destruct
           (cadence_open_scheduled_prefix
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
              me target_slot_no rest open_state)
           as [[[rest_outputs rest_state] rest_sent] rest_timers] eqn:Hrest.
         inversion Hprefix; subst; clear Hprefix.
@@ -35875,7 +36021,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
              me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_timers] eqn:Hrest.
         inversion Hprefix; subst; clear Hprefix.
@@ -35905,6 +36051,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -35919,6 +36066,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -35944,6 +36092,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -36018,7 +36167,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -36069,7 +36218,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
@@ -36183,6 +36332,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
          validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
+         cadence_valid_commit_vote
          cadence_valid_fast_commit_certificate
          cadence_valid_mvba_input valid_mvba_certificate
          conductor_config acs_decision_delay me inp st)
@@ -36250,7 +36400,7 @@ Section CadenceConcreteSafety.
          cadence_validator_sign_fallback_entry
          cadence_validator_sign_fallback_slot
          cadence_validator_sign_commit_entries
-         cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+         cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
          cadence_valid_mvba_input
          cadence_try_fallback_metablock
          conductor_config acs_decision_delay
@@ -36728,6 +36878,7 @@ Section CadenceConcreteSafety.
     honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -36770,6 +36921,7 @@ Section CadenceConcreteSafety.
             (retained_finalization_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                cadence_valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
@@ -37184,6 +37336,7 @@ Section CadenceConcreteSafety.
             valid_fallback_commit_vote
               cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               (fallback_commit_vote_voter vote) vote = true /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         cbn in Hhandler.
@@ -37196,6 +37349,7 @@ Section CadenceConcreteSafety.
           (try_fallback_commit_certificate
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state))
@@ -37209,6 +37363,7 @@ Section CadenceConcreteSafety.
             (fallback_commit_certificate_valid
                validators cadence_validator_sign_fallback_entry
                cadence_validator_sign_commit_entries
+               cadence_valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert);
             cbn in Hhandler.
@@ -37258,6 +37413,7 @@ Section CadenceConcreteSafety.
            (fallback_commit_certificate_valid
               validators cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
@@ -37361,7 +37517,7 @@ Section CadenceConcreteSafety.
       (sent : list (Validator * McpMessageT))
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       me s st = (outputs, st', sent, timers) ->
     cadence_log_vectors_finalized st ->
     cadence_log_vectors_finalized st'.
@@ -37384,6 +37540,7 @@ Section CadenceConcreteSafety.
           (retained_finalization_certificate_valid
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
              cadence_valid_fast_commit_certificate retained)
           eqn:Hvalid.
         {
@@ -37427,7 +37584,7 @@ Section CadenceConcreteSafety.
       (sent : list (Validator * McpMessageT))
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+      validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, timers) ->
     cadence_log_vectors_finalized st ->
@@ -37448,7 +37605,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_chorus_slot
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate
              me
              (periodic_slot_schedule
                 network_delta slot_period slot_proposers_at slot_no)
@@ -37457,7 +37614,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
              me target_slot_no rest open_state)
           as [[[rest_outputs rest_state] rest_sent] rest_timers] eqn:Hrest.
         inversion Hprefix; subst; clear Hprefix.
@@ -37479,7 +37636,7 @@ Section CadenceConcreteSafety.
         destruct
           (cadence_open_scheduled_prefix
              (MvbaCert:=MvbaCert)
-             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+             validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
              me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_timers] eqn:Hrest.
         inversion Hprefix; subst; clear Hprefix.
@@ -37578,6 +37735,7 @@ Section CadenceConcreteSafety.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
+      cadence_valid_commit_vote
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -37592,6 +37750,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -37612,6 +37771,7 @@ Section CadenceConcreteSafety.
         (honest_input_handler
            validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
+           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate
            cadence_valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -37681,7 +37841,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
@@ -37729,7 +37889,7 @@ Section CadenceConcreteSafety.
       destruct
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
-           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
+           validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_commit_vote cadence_valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
@@ -37825,6 +37985,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_input_handler
          validators decrypt_share recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
+         cadence_valid_commit_vote
          cadence_valid_fast_commit_certificate
          cadence_valid_mvba_input valid_mvba_certificate
          conductor_config acs_decision_delay me inp st)
@@ -37900,7 +38061,7 @@ Section CadenceConcreteSafety.
          cadence_validator_sign_fallback_entry
          cadence_validator_sign_fallback_slot
          cadence_validator_sign_commit_entries
-         cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+         cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_fast_commit_certificate
          cadence_valid_mvba_input
          cadence_try_fallback_metablock
          conductor_config acs_decision_delay

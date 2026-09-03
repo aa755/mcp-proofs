@@ -229,6 +229,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input valid_mvba_certificate
@@ -295,6 +296,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input valid_mvba_certificate
@@ -342,6 +344,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_certificate.
   Let McpParametricAdversaryEnvironmentT : Prop :=
     @McpParametricAdversaryEnvironment
@@ -1492,6 +1495,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_slot_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+
                valid_chunk_message valid_vote_message valid_fast_metablock
                valid_commit_vote valid_fast_commit_certificate
                valid_fallback_vote valid_mvba_input
@@ -1543,6 +1547,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate h inp honest_state)
             as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
@@ -1588,6 +1593,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate h inp honest_state)
             as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
@@ -3975,6 +3981,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outputs, sent) ->
     mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
@@ -4028,6 +4035,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
@@ -4041,6 +4049,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
@@ -5693,6 +5702,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       s entries votes = Some cert ->
     Forall
       (mcp_fallback_commit_vote_sigs_safe_for_vote_provenance_by_time tr t)
@@ -5706,6 +5716,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_entry_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_commit_vote
          validators s entries votes)
       as selected eqn:Hselected in Htry.
     destruct
@@ -5715,6 +5726,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_entry_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_commit_vote
          s entries selected);
       try discriminate.
     inversion Htry; subst cert; clear Htry.
@@ -5737,6 +5749,7 @@ Section McpParametricPublicSafetyProofs.
                  validator_private_key sign_fallback_entry_with_key)
               (mcp_validator_sign_commit_entries
                  validator_private_key sign_commit_entries_with_key)
+              valid_commit_vote
               s entries candidate)
          votes) as [selected |] eqn:Hfind.
     {
@@ -5943,6 +5956,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -5985,6 +5999,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -6056,6 +6071,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -6110,6 +6126,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -6296,6 +6313,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -6338,6 +6356,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -6634,6 +6653,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp honest_state)
           as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
@@ -6704,6 +6724,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp honest_state)
           as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
@@ -6892,6 +6913,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp honest_state)
           as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
@@ -7042,6 +7064,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp honest_state)
           as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
@@ -7389,6 +7412,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp honest_state)
           as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
@@ -7539,6 +7563,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp honest_state)
           as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
@@ -8294,6 +8319,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
@@ -8334,6 +8360,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
@@ -8374,6 +8401,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
@@ -8434,6 +8462,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
@@ -10507,6 +10536,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb ->
@@ -10590,6 +10620,7 @@ Section McpParametricPublicSafetyProofs.
       validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
@@ -11064,6 +11095,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
@@ -11081,6 +11113,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state_fast outs_fast] sent_fast] eqn:Hfast.
@@ -11198,6 +11231,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
@@ -11213,6 +11247,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
@@ -11247,6 +11282,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
@@ -11262,6 +11298,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
@@ -11297,6 +11334,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
@@ -11310,6 +11348,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
@@ -11346,6 +11385,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
@@ -11361,6 +11401,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
@@ -11398,6 +11439,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote
       valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
@@ -11413,6 +11455,7 @@ Section McpParametricPublicSafetyProofs.
          validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
@@ -11461,6 +11504,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -11599,6 +11643,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb_fast slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -11698,6 +11743,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -11880,6 +11926,7 @@ Section McpParametricPublicSafetyProofs.
                  validator_private_key sign_fallback_entry_with_key)
               (mcp_validator_sign_commit_entries
                  validator_private_key sign_commit_entries_with_key)
+              valid_commit_vote
               (fallback_commit_vote_voter fallback_commit_vote)
               fallback_commit_vote = true /\
             active_participating
@@ -11900,6 +11947,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              s entries (mss_fallback_commit_votes slot_state))
           as [cert |] eqn:Hcert.
         {
@@ -11910,6 +11958,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                s entries cert)
             eqn:Hvalid.
           {
@@ -11958,6 +12007,7 @@ Section McpParametricPublicSafetyProofs.
                  validator_private_key sign_fallback_entry_with_key)
               (mcp_validator_sign_commit_entries
                  validator_private_key sign_commit_entries_with_key)
+              valid_commit_vote
               fallback_commit_s fallback_commit_entries
               fallback_commit_cert = true /\
             slot_finalized fallback_commit_s st = false /\
@@ -12027,6 +12077,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -12232,6 +12283,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb_fast slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -12429,6 +12481,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -12741,6 +12794,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -12753,6 +12807,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid.
@@ -12956,6 +13011,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_slot_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
          valid_mvba_input
@@ -13602,6 +13658,7 @@ Section McpParametricPublicSafetyProofs.
            validator_private_key sign_fallback_slot_with_key)
         (mcp_validator_sign_commit_entries
            validator_private_key sign_commit_entries_with_key)
+
         valid_chunk_message valid_vote_message valid_fast_metablock
         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
         valid_mvba_input
@@ -13638,6 +13695,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_slot_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
          valid_mvba_input
@@ -13803,6 +13861,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -13839,6 +13898,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -13907,6 +13967,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -13954,6 +14015,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -14780,6 +14842,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
@@ -14819,6 +14882,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
@@ -14900,6 +14964,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
@@ -14953,6 +15018,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate h inp st_before)
         as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
@@ -17349,6 +17415,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -17391,6 +17458,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -17492,6 +17560,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -17546,6 +17615,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate cert)
             eqn:Hvalid.
           {
@@ -17815,6 +17885,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
            me inp honest_state)
@@ -18202,6 +18273,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -18367,6 +18439,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -18488,6 +18561,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -18805,6 +18879,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -18817,6 +18892,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid.
@@ -18956,6 +19032,7 @@ Section McpParametricPublicSafetyProofs.
       validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_fallback_commit_votes_sigs_safe tr t slot_state ->
@@ -18968,6 +19045,7 @@ Section McpParametricPublicSafetyProofs.
          validators phase_gap decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
          me now s mb slot_state Hprocess).
     exact Hsafe.
@@ -19138,6 +19216,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -19249,6 +19328,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -19350,6 +19430,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -19635,6 +19716,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -19647,6 +19729,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid.
@@ -19787,6 +19870,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -19898,6 +19982,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -20000,6 +20085,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -20293,6 +20379,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -20305,6 +20392,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid.
@@ -20448,6 +20536,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -20612,6 +20701,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -20755,6 +20845,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
@@ -21091,6 +21182,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot fallback_commit_vote)
              (fallback_commit_vote_entries fallback_commit_vote)
              (mss_fallback_commit_votes slot_state))
@@ -21103,6 +21195,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hvalid.
@@ -21311,6 +21404,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
     mls_finalization_certificates st' =
@@ -21356,6 +21450,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              valid_fast_commit_certificate retained).
         {
           destruct
@@ -21512,6 +21607,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -21573,6 +21669,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input
                  try_fallback_metablock
                  me now (vote_message_slot vote) fast_mb slot_state)
@@ -21645,6 +21742,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state' phase_outputs] phase_sent].
@@ -21818,6 +21916,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state))
@@ -21830,6 +21929,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert).
           {
@@ -21955,6 +22055,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_slot_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input
@@ -22043,6 +22144,7 @@ Section McpParametricPublicSafetyProofs.
                  validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
+
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now (vote_message_slot vote) fast_mb slot_state)
               as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
@@ -22139,6 +22241,7 @@ Section McpParametricPublicSafetyProofs.
              validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+
              valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
@@ -22394,6 +22497,7 @@ Section McpParametricPublicSafetyProofs.
                 validator_private_key sign_fallback_entry_with_key)
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
+             valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state))
@@ -22406,6 +22510,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert).
           {
@@ -22520,6 +22625,7 @@ Section McpParametricPublicSafetyProofs.
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
     mcp_local_buffered_messages_sigs_safe tr t st ->
@@ -22574,6 +22680,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate retained).
           {
             destruct
@@ -22735,6 +22842,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_slot_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+
            valid_chunk_message valid_vote_message valid_fast_metablock
            valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
            valid_mvba_input
@@ -22994,6 +23102,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_slot_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+
            valid_chunk_message valid_vote_message valid_fast_metablock
            valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
            valid_mvba_input
@@ -23210,6 +23319,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_slot_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+
            valid_chunk_message valid_vote_message valid_fast_metablock
            valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
            valid_mvba_input
@@ -25314,6 +25424,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_slot_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+
                valid_chunk_message valid_vote_message valid_fast_metablock
                valid_commit_vote valid_fast_commit_certificate
                valid_fallback_vote valid_mvba_input
@@ -25369,6 +25480,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate h inp st)
             as [[outputs_h st_after] sent_h] eqn:Hhonest_handler.
@@ -25398,6 +25510,7 @@ Section McpParametricPublicSafetyProofs.
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
                   validator_private_key sign_commit_entries_with_key)
+               valid_commit_vote
                valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate h inp st)
             as [[outputs_h st_after] sent_h] eqn:Hhonest_handler.
@@ -25952,6 +26065,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_slot_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+
            valid_chunk_message valid_vote_message valid_fast_metablock
            valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
            valid_mvba_input
@@ -26019,6 +26133,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_entry_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+           valid_commit_vote
            valid_fast_commit_certificate
            valid_mvba_input valid_mvba_certificate
            me inp honest_state)
@@ -26384,6 +26499,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_slot_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+
            valid_chunk_message valid_vote_message valid_fast_metablock
            valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
            valid_mvba_input
@@ -26449,6 +26565,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_entry_with_key)
            (mcp_validator_sign_commit_entries
               validator_private_key sign_commit_entries_with_key)
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me inp honest_state)
         as [[honest_outputs honest_state'] honest_sent]
@@ -28891,6 +29008,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_slot_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
 	         valid_mvba_input valid_mvba_certificate
@@ -29041,6 +29159,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_slot_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
 	         valid_mvba_input valid_mvba_certificate
@@ -29198,6 +29317,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_slot_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
          valid_mvba_input valid_mvba_certificate
@@ -29350,6 +29470,7 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_fallback_slot_with_key)
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
          valid_mvba_input valid_mvba_certificate

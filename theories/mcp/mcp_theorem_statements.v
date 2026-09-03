@@ -695,6 +695,7 @@ Section McpTheoremStatements.
         (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         mcp_slot_in_schedule s;
     (**
@@ -771,9 +772,11 @@ Section McpTheoremStatements.
           list (@FallbackCommitVoteRecord Validator Root Share Sig)),
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries' cert' = true ->
         entries = entries';
     (**
@@ -815,6 +818,7 @@ Section McpTheoremStatements.
         valid_fast_commit_certificate s entries fast_cert = true ->
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s fallback_entries fallback_cert = true ->
         entries = fallback_entries;
     (**
@@ -828,6 +832,7 @@ Section McpTheoremStatements.
         mb mvba_cert,
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries cert = true ->
         valid_mvba_certificate mb mvba_cert = true ->
         metablock_slot mb = s ->

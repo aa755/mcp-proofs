@@ -4649,6 +4649,7 @@ Section McpCadenceAcsProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st =
@@ -4666,6 +4667,7 @@ Section McpCadenceAcsProofs.
         (honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
@@ -4680,6 +4682,7 @@ Section McpCadenceAcsProofs.
         (honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision slot mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
@@ -4719,7 +4722,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -4736,6 +4739,7 @@ Section McpCadenceAcsProofs.
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon recover_proposals
          sign_fallback_entry sign_commit_entries
+         valid_commit_vote
          valid_fast_commit_certificate conductor_config
          me (slot_number slot_no)
          (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
@@ -4775,7 +4779,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -6999,7 +7003,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -7050,7 +7054,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -7101,7 +7105,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -7495,6 +7499,7 @@ Section McpCadenceAcsProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st =
@@ -7512,6 +7517,7 @@ Section McpCadenceAcsProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -7525,6 +7531,7 @@ Section McpCadenceAcsProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -7553,6 +7560,7 @@ Section McpCadenceAcsProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st =
@@ -7570,6 +7578,7 @@ Section McpCadenceAcsProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -7583,6 +7592,7 @@ Section McpCadenceAcsProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -7611,6 +7621,7 @@ Section McpCadenceAcsProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st =
@@ -7628,6 +7639,7 @@ Section McpCadenceAcsProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -7641,6 +7653,7 @@ Section McpCadenceAcsProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -7676,7 +7689,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -7720,6 +7733,7 @@ Section McpCadenceAcsProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate conductor_config
            me (slot_number s)
            (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
@@ -7763,7 +7777,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -7807,6 +7821,7 @@ Section McpCadenceAcsProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate conductor_config
            me (slot_number s)
            (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
@@ -7850,7 +7865,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -7895,6 +7910,7 @@ Section McpCadenceAcsProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate conductor_config
            me (slot_number s)
            (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
@@ -8105,6 +8121,7 @@ Section McpCadenceAcsProofs.
     cadence_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       cadence_byzantine_input_handler
@@ -8119,6 +8136,7 @@ Section McpCadenceAcsProofs.
       (cadence_honest_input_handler
          validators decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
+         valid_commit_vote
          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
          conductor_config acs_decision_delay
          me inp st)
@@ -8165,7 +8183,7 @@ Section McpCadenceAcsProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -8184,7 +8202,7 @@ Section McpCadenceAcsProofs.
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+         sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input
       try_fallback_metablock
          conductor_config acs_decision_delay
@@ -8320,6 +8338,7 @@ Section McpCadenceAcsProofs.
     cadence_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       cadence_byzantine_input_handler
@@ -8336,6 +8355,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            me inp honest_state)
@@ -8420,7 +8440,7 @@ Section McpCadenceAcsProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -8441,7 +8461,7 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input
       try_fallback_metablock
            conductor_config acs_decision_delay
@@ -8758,6 +8778,7 @@ Section McpCadenceAcsProofs.
     cadence_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       cadence_byzantine_input_handler
@@ -8774,6 +8795,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            me inp honest_state)
@@ -8854,7 +8876,7 @@ Section McpCadenceAcsProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -8875,7 +8897,7 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input
       try_fallback_metablock
            conductor_config acs_decision_delay
@@ -8973,6 +8995,7 @@ Section McpCadenceAcsProofs.
     cadence_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       cadence_byzantine_input_handler
@@ -8989,6 +9012,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            me inp honest_state)
@@ -9069,7 +9093,7 @@ Section McpCadenceAcsProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -9090,7 +9114,7 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input
       try_fallback_metablock
            conductor_config acs_decision_delay
@@ -9188,6 +9212,7 @@ Section McpCadenceAcsProofs.
     cadence_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       cadence_byzantine_input_handler
@@ -9204,6 +9229,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            me inp honest_state)
@@ -9284,7 +9310,7 @@ Section McpCadenceAcsProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+      sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -9305,7 +9331,7 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+           sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input
       try_fallback_metablock
            conductor_config acs_decision_delay
@@ -10343,7 +10369,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10392,7 +10418,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10430,7 +10456,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10493,7 +10519,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10553,7 +10579,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10625,7 +10651,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10683,7 +10709,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10768,7 +10794,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10842,7 +10868,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -10911,7 +10937,7 @@ Section McpCadenceAcsProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
@@ -11025,6 +11051,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
@@ -11049,6 +11076,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
@@ -11097,7 +11125,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11124,7 +11152,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11151,7 +11179,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11260,6 +11288,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
@@ -11284,6 +11313,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
@@ -11330,7 +11360,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11357,7 +11387,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11384,7 +11414,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11484,7 +11514,7 @@ Section McpCadenceAcsProofs.
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_fast_commit_certificate
+         valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input
       try_fallback_metablock
          conductor_config acs_decision_delay
@@ -11529,7 +11559,7 @@ Section McpCadenceAcsProofs.
         decrypt_share recover_proposals fallback_decoded_root
         sign_proposal_root sign_entry sign_fallback_entry
         sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_fast_commit_certificate
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
         valid_mvba_input
       try_fallback_metablock
         conductor_config acs_decision_delay
@@ -11600,7 +11630,7 @@ Section McpCadenceAcsProofs.
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_fast_commit_certificate
+         valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input
       try_fallback_metablock
          conductor_config acs_decision_delay
@@ -11743,6 +11773,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
@@ -11767,6 +11798,7 @@ Section McpCadenceAcsProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
+           valid_commit_vote
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
@@ -11813,7 +11845,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11840,7 +11872,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11867,7 +11899,7 @@ Section McpCadenceAcsProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input
       try_fallback_metablock
              conductor_config acs_decision_delay
@@ -11979,7 +12011,7 @@ Section McpCadenceAcsProofs.
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+         sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input
       try_fallback_metablock
          conductor_config acs_decision_delay
@@ -12076,7 +12108,7 @@ Section McpCadenceAcsProofs.
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
+         sign_fallback_slot sign_commit_entries valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input
       try_fallback_metablock
          conductor_config acs_decision_delay
@@ -12411,7 +12443,7 @@ Section McpCadenceAcsProofs.
         decrypt_share recover_proposals fallback_decoded_root
         sign_proposal_root sign_entry sign_fallback_entry
         sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_fast_commit_certificate
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
         valid_mvba_input
       try_fallback_metablock
         conductor_config acs_decision_delay
@@ -12460,7 +12492,7 @@ Section McpCadenceAcsProofs.
             decrypt_share recover_proposals fallback_decoded_root
             sign_proposal_root sign_entry sign_fallback_entry
             sign_fallback_slot sign_commit_entries
-            valid_fast_metablock valid_fast_commit_certificate
+            valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
             valid_mvba_input
       try_fallback_metablock
             conductor_config acs_decision_delay
@@ -12769,7 +12801,7 @@ Section McpCadenceAcsProofs.
         decrypt_share recover_proposals fallback_decoded_root
         sign_proposal_root sign_entry sign_fallback_entry
         sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_fast_commit_certificate
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
         valid_mvba_input
         try_fallback_metablock
         conductor_config acs_decision_delay
@@ -12922,7 +12954,7 @@ Section McpCadenceAcsProofs.
         decrypt_share recover_proposals fallback_decoded_root
         sign_proposal_root sign_entry sign_fallback_entry
         sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_fast_commit_certificate
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
         valid_mvba_input
       try_fallback_metablock
         conductor_config acs_decision_delay
@@ -12962,7 +12994,7 @@ Section McpCadenceAcsProofs.
             decrypt_share recover_proposals fallback_decoded_root
             sign_proposal_root sign_entry sign_fallback_entry
             sign_fallback_slot sign_commit_entries
-            valid_fast_metablock valid_fast_commit_certificate
+            valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
             valid_mvba_input
       try_fallback_metablock
             conductor_config acs_decision_delay

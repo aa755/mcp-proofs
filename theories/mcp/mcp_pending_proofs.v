@@ -900,6 +900,7 @@ Section McpPendingProofs.
          ProposalVector Validator Payload)
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
       (valid_fast_commit_certificate :
          SlotT -> list EntryT -> FastCommitCert -> bool)
       (valid_mvba_input : @MetaBlock Validator Root Sig -> bool)
@@ -915,6 +916,7 @@ Section McpPendingProofs.
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
@@ -955,6 +957,7 @@ Section McpPendingProofs.
           destruct
             (retained_finalization_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                valid_fast_commit_certificate retained)
             eqn:Hvalid.
           {
@@ -1573,6 +1576,7 @@ Section McpPendingProofs.
               (fallback_commit_vote_voter vote) = true /\
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               (fallback_commit_vote_voter vote) vote = true /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
@@ -1583,6 +1587,7 @@ Section McpPendingProofs.
         destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote
              (fallback_commit_vote_slot vote)
              (fallback_commit_vote_entries vote)
              (mss_fallback_commit_votes slot_state)) as [commit_cert|];
@@ -1591,6 +1596,7 @@ Section McpPendingProofs.
           destruct
             (fallback_commit_certificate_valid
                validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) commit_cert);
             simpl.
@@ -1639,6 +1645,7 @@ Section McpPendingProofs.
         (decidable.bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
@@ -1676,6 +1683,7 @@ Section McpPendingProofs.
          ProposalVector Validator Payload)
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
       (valid_fast_commit_certificate :
          SlotT -> list EntryT -> FastCommitCert -> bool)
       (valid_mvba_input : MetaBlockT -> bool)
@@ -1694,6 +1702,7 @@ Section McpPendingProofs.
     mcp_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
+      valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       byzantine_input_handler
       me inp (McpHonestState st) = (outs, d, sent) ->
@@ -1709,6 +1718,7 @@ Section McpPendingProofs.
          FastCommitCert MvbaCert _ _ _
          validators decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
+         valid_commit_vote
          valid_fast_commit_certificate valid_mvba_input
          valid_mvba_certificate me inp st)
       as [[outs_h st_h] sent_h] eqn:Hhonest.

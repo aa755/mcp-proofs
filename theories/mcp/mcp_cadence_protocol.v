@@ -894,7 +894,7 @@ Section McpCadenceProtocol.
       with
       | Some cert =>
           if retained_finalization_certificate_valid
-               validators sign_fallback_entry sign_commit_entries
+               validators sign_fallback_entry sign_commit_entries valid_commit_vote
                valid_fast_commit_certificate cert
           then
             let '(outputs, chorus'', sent) :=
@@ -1123,6 +1123,7 @@ Section McpCadenceProtocol.
           honest_input_handler
             validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
             me (MInputProposal proposal) (cls_chorus st) in
@@ -1139,6 +1140,7 @@ Section McpCadenceProtocol.
           honest_input_handler
             validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
             me (MInputMvbaDecision s mb cert) (cls_chorus st) in
@@ -1161,6 +1163,7 @@ Section McpCadenceProtocol.
           honest_input_handler
             validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
             me (MInputProposal proposal) (cls_chorus st) in
@@ -1176,6 +1179,7 @@ Section McpCadenceProtocol.
           honest_input_handler
             validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
+            valid_commit_vote
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
             me (MInputMvbaDecision s mb cert) (cls_chorus st) in

@@ -1906,18 +1906,19 @@ Section McpCadencePublicSafetyStatement.
 
   Let cadence_valid_commit_vote :
       Validator -> CommitVoteRecordT -> bool :=
-    concrete_valid_commit_vote cadence_validator_sign_commit_entries.
+    concrete_valid_share_commit_vote
+      decrypt_share cadence_validator_sign_commit_entries.
 
   Let cadence_valid_fast_commit_certificate :
       SlotT -> list EntryT -> FastCommitCertT -> bool :=
-    fast_commit_certificate_valid
-      validators cadence_validator_sign_commit_entries.
+    transferable_fast_commit_certificate_valid
+      validators decrypt_share cadence_validator_sign_commit_entries.
 
   Let cadence_try_fast_commit_certificate :
       SlotT -> list EntryT -> list CommitVoteRecordT ->
       option FastCommitCertT :=
-    try_concrete_fast_commit_certificate
-      validators cadence_validator_sign_commit_entries.
+    try_transferable_fast_commit_certificate
+      validators decrypt_share cadence_validator_sign_commit_entries.
 
   Let cadence_valid_fast_metablock : MetaBlockT -> bool :=
     concrete_valid_fast_metablock validators cadence_validator_sign_entry.

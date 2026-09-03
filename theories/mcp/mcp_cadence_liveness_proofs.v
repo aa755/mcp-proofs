@@ -884,7 +884,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     cadence_schedule_outputs_after_slot_start outputs.
@@ -899,7 +899,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus_after] mcp_sent] eqn:Hchorus.
       inversion Hhandler; subst outputs st' sent.
@@ -915,7 +915,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision mvba_slot metablock certificate)
            (cls_chorus st))
         as [[mcp_outputs chorus_after] mcp_sent] eqn:Hchorus.
@@ -1000,7 +1000,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st =
@@ -1040,7 +1040,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number opened_slot)
            (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
@@ -1180,7 +1180,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
         as input_result eqn:Hhonest.
@@ -1192,7 +1192,7 @@ Section McpCadenceLivenessProofs.
           cadence_honest_input_handler
             validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
-            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+            valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
             conductor_config acs_decision_delay
             v inp st =
           (outputs, st_h, sent)).
@@ -1215,7 +1215,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
            v inp st)
         as input_result eqn:Hhonest.
@@ -1227,7 +1227,7 @@ Section McpCadenceLivenessProofs.
           cadence_honest_input_handler
             validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
-            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+            valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
             conductor_config acs_decision_delay
             v inp st =
           (outputs, st_h, sent)).
@@ -1305,7 +1305,7 @@ Section McpCadenceLivenessProofs.
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+           valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
@@ -2700,7 +2700,7 @@ Section McpCadenceLivenessProofs.
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate me s chorus =
+      valid_commit_vote valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timer_commands) ->
     In (MOutputOpened s) outputs ->
     In
@@ -2727,7 +2727,7 @@ Section McpCadenceLivenessProofs.
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate retained).
+             valid_commit_vote valid_fast_commit_certificate retained).
         {
           intros Hhandler _Hopened.
           inversion Hhandler; subst.
@@ -2762,7 +2762,7 @@ Section McpCadenceLivenessProofs.
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate conductor_config
+      valid_commit_vote valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
       (outputs, chorus', sent, timer_commands) ->
     In (MOutputOpened opened) outputs ->
@@ -2788,14 +2788,14 @@ Section McpCadenceLivenessProofs.
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate me
+           valid_commit_vote valid_fast_commit_certificate me
            (acs_slot_at conductor_config scheduled_slot_no) chorus)
         as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me target_slot_no rest chorus1)
         as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
       inversion Hprefix; subst; clear Hprefix.
@@ -2850,7 +2850,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me target_slot_no rest chorus)
         as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
       inversion Hprefix; subst; clear Hprefix.
@@ -2874,7 +2874,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerOpenSlot fired) st =
@@ -2892,7 +2892,7 @@ Section McpCadenceLivenessProofs.
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
          recover_proposals sign_fallback_entry sign_commit_entries
-         valid_fast_commit_certificate conductor_config
+         valid_commit_vote valid_fast_commit_certificate conductor_config
          me (slot_number fired)
          (acs_scheduled_slots (cls_conductor st))
          (cls_chorus st))
@@ -2975,14 +2975,14 @@ Section McpCadenceLivenessProofs.
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate me opened st =
+      valid_commit_vote valid_fast_commit_certificate me opened st =
       (outputs, st', sent, commands) ->
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me (MInputOpenSlot opened) st = (outputs, st', sent).
   Proof using Type decrypt_share valid_mvba_input valid_mvba_certificate.
     intros Hopen.
@@ -3001,7 +3001,7 @@ Section McpCadenceLivenessProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained);
+           valid_commit_vote valid_fast_commit_certificate retained);
         inversion Hopen; subst; clear Hopen;
         reflexivity.
     }
@@ -3018,7 +3018,7 @@ Section McpCadenceLivenessProofs.
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate me opened st =
+      valid_commit_vote valid_fast_commit_certificate me opened st =
       (outputs, st', sent, commands) ->
     get_slot_state target st' = get_slot_state target st \/
     get_slot_state target st' =
@@ -3050,7 +3050,7 @@ Section McpCadenceLivenessProofs.
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate conductor_config
+      valid_commit_vote valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
     get_slot_state target st' = get_slot_state target st \/
@@ -3073,7 +3073,7 @@ Section McpCadenceLivenessProofs.
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
              recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate me
+             valid_commit_vote valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) st)
           as [[[first_outputs first_state] first_sent] first_commands]
           eqn:Hfirst.
@@ -3081,7 +3081,7 @@ Section McpCadenceLivenessProofs.
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
              recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate conductor_config
+             valid_commit_vote valid_fast_commit_certificate conductor_config
              me target_slot_no rest first_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
           eqn:Hrest.
@@ -3121,7 +3121,7 @@ Section McpCadenceLivenessProofs.
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
              recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate conductor_config
+             valid_commit_vote valid_fast_commit_certificate conductor_config
              me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
           eqn:Hrest.
@@ -3213,7 +3213,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     own_vote_reflected me (get_slot_state target_slot (cls_chorus st)) ->
@@ -3229,7 +3229,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
       inversion Hhandler; subst; clear Hhandler.
@@ -3249,7 +3249,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
       unfold cadence_finish_chorus_step in Hhandler.
@@ -3314,7 +3314,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -3360,7 +3360,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
@@ -3496,7 +3496,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
              conductor_config acs_decision_delay h inp st)
           as [[outs_h st_h] sent_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
@@ -3533,7 +3533,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
              conductor_config acs_decision_delay h inp st)
           as [[outs_h st_h] sent_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
@@ -3597,7 +3597,7 @@ Section McpCadenceLivenessProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
@@ -3746,7 +3746,7 @@ Section McpCadenceLivenessProofs.
         decrypt_share recover_proposals fallback_decoded_root
         sign_proposal_root sign_entry sign_fallback_entry
         sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
         try_fallback_metablock
         conductor_config acs_decision_delay
         (local_clock v (te_time ev)) v tm st_before =
@@ -3829,7 +3829,7 @@ Section McpCadenceLivenessProofs.
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+           valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
@@ -4389,7 +4389,7 @@ Section McpCadenceLivenessProofs.
     honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
     own_slot_vote_reflected me s (get_slot_state s st) ->
     own_slot_vote_reflected me s (get_slot_state s st').
@@ -4399,7 +4399,7 @@ Section McpCadenceLivenessProofs.
       (mcp_liveness_honest_input_handler_preserves_own_vote_sent
          validators decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
-         valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+         valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
          me inp st (st':=st') (outs:=outputs) (sent:=sent) s Hhandler)
       as Hpreserved.
     rewrite Hpreserved in Hvoted_after.
@@ -4559,7 +4559,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     own_slot_vote_reflected
@@ -4577,7 +4577,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
       inversion Hhandler; subst; clear Hhandler.
@@ -4597,7 +4597,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
       unfold cadence_finish_chorus_step in Hhandler.
@@ -4664,7 +4664,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -4712,7 +4712,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
@@ -4849,7 +4849,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
              conductor_config acs_decision_delay h inp st)
           as [[outs_h st_h] sent_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
@@ -4885,7 +4885,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
              conductor_config acs_decision_delay h inp st)
           as [[outs_h st_h] sent_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
@@ -4948,7 +4948,7 @@ Section McpCadenceLivenessProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
@@ -5083,7 +5083,7 @@ Section McpCadenceLivenessProofs.
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate me opened st =
+      valid_commit_vote valid_fast_commit_certificate me opened st =
       (outputs, st', sent, commands) ->
     mcp_liveness_finalized_slots_completed_state st ->
     mcp_liveness_finalized_slots_completed_state st'.
@@ -5093,7 +5093,7 @@ Section McpCadenceLivenessProofs.
       (mcp_liveness_honest_input_handler_finalized_slots_completed_state
          validators decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
-         valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+         valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
          me (MInputOpenSlot opened)).
     {
       eapply cadence_liveness_open_chorus_slot_as_input.
@@ -5115,7 +5115,7 @@ Section McpCadenceLivenessProofs.
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
       recover_proposals sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate conductor_config
+      valid_commit_vote valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
     mcp_liveness_finalized_slots_completed_state st ->
@@ -5136,7 +5136,7 @@ Section McpCadenceLivenessProofs.
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
              recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate me
+             valid_commit_vote valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) st)
           as [[[first_outputs first_state] first_sent] first_commands]
           eqn:Hfirst.
@@ -5144,7 +5144,7 @@ Section McpCadenceLivenessProofs.
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
              recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate conductor_config
+             valid_commit_vote valid_fast_commit_certificate conductor_config
              me target_slot_no rest first_state)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
           eqn:Hrest.
@@ -5169,7 +5169,7 @@ Section McpCadenceLivenessProofs.
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
              recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate conductor_config
+             valid_commit_vote valid_fast_commit_certificate conductor_config
              me target_slot_no rest st)
           as [[[rest_outputs rest_state] rest_sent] rest_commands]
           eqn:Hrest.
@@ -5261,7 +5261,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     cadence_liveness_finalized_slots_completed_state st ->
@@ -5277,7 +5277,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
       inversion Hhandler; subst; clear Hhandler.
@@ -5293,7 +5293,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
       unfold cadence_finish_chorus_step in Hhandler.
@@ -5354,7 +5354,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -5396,7 +5396,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
@@ -5514,7 +5514,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
              conductor_config acs_decision_delay h inp st)
           as [[outs_h st_h] sent_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
@@ -5546,7 +5546,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
              conductor_config acs_decision_delay h inp st)
           as [[outs_h st_h] sent_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
@@ -5605,7 +5605,7 @@ Section McpCadenceLivenessProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
@@ -9946,7 +9946,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     forall window,
@@ -9965,7 +9965,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -9979,7 +9979,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -10007,7 +10007,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     In
@@ -10027,7 +10027,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -10044,7 +10044,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -10076,7 +10076,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -10118,7 +10118,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -10168,7 +10168,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -10211,7 +10211,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -10391,7 +10391,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     acs_conductor_lookup_decision
@@ -10425,7 +10425,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -10442,7 +10442,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -10485,7 +10485,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     acs_conductor_lookup_decision
@@ -10532,7 +10532,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -10587,7 +10587,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -10637,7 +10637,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -10753,7 +10753,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            conductor_config acs_decision_delay
            h inp st)
@@ -10776,7 +10776,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            conductor_config acs_decision_delay
            h inp st)
@@ -10833,7 +10833,7 @@ Section McpCadenceLivenessProofs.
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_fast_commit_certificate
+           valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
@@ -10957,7 +10957,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            conductor_config acs_decision_delay
            h inp st)
@@ -10997,7 +10997,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            conductor_config acs_decision_delay
            h inp st)
@@ -11070,7 +11070,7 @@ Section McpCadenceLivenessProofs.
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_fast_commit_certificate
+           valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
@@ -11234,7 +11234,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate
              conductor_config acs_decision_delay
              h inp st)
@@ -11265,7 +11265,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate
              conductor_config acs_decision_delay
              h inp st)
@@ -11313,7 +11313,7 @@ Section McpCadenceLivenessProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
@@ -11539,7 +11539,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     forall window,
@@ -11564,7 +11564,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -11579,7 +11579,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -11611,7 +11611,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -11659,7 +11659,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -12817,7 +12817,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     acs_conductor_initial_progress_invariant (cls_conductor st').
@@ -12832,7 +12832,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -12846,7 +12846,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -12879,7 +12879,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -12917,7 +12917,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -13207,7 +13207,7 @@ Section McpCadenceLivenessProofs.
             (cadence_honest_input_handler
                validators decrypt_share recover_proposals
                sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate
+               valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate
                conductor_config acs_decision_delay
                h inp st_before)
@@ -13251,7 +13251,7 @@ Section McpCadenceLivenessProofs.
             (cadence_honest_input_handler
                validators decrypt_share recover_proposals
                sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate
+               valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate
                conductor_config acs_decision_delay
                h inp st_before)
@@ -13341,7 +13341,7 @@ Section McpCadenceLivenessProofs.
                decrypt_share recover_proposals fallback_decoded_root
                sign_proposal_root sign_entry sign_fallback_entry
                sign_fallback_slot sign_commit_entries
-               valid_fast_metablock valid_fast_commit_certificate
+               valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input try_fallback_metablock
                conductor_config acs_decision_delay
                (local_time (st_owner scheduled) event_time)
@@ -14405,7 +14405,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
@@ -14498,7 +14498,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
@@ -14593,7 +14593,7 @@ Section McpCadenceLivenessProofs.
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_fast_commit_certificate
+         valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input try_fallback_metablock
          conductor_config acs_decision_delay
          (@local_time CadenceTimedParamsT
@@ -15276,7 +15276,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     acs_conductor_proposal_frontier_invariant (cls_conductor st').
@@ -15291,7 +15291,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -15305,7 +15305,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -15338,7 +15338,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -15376,7 +15376,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -15577,7 +15577,7 @@ Section McpCadenceLivenessProofs.
             (cadence_honest_input_handler
                validators decrypt_share recover_proposals
                sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate
+               valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate
                conductor_config acs_decision_delay
                h inp st_before)
@@ -15621,7 +15621,7 @@ Section McpCadenceLivenessProofs.
             (cadence_honest_input_handler
                validators decrypt_share recover_proposals
                sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate
+               valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate
                conductor_config acs_decision_delay
                h inp st_before)
@@ -15711,7 +15711,7 @@ Section McpCadenceLivenessProofs.
                decrypt_share recover_proposals fallback_decoded_root
                sign_proposal_root sign_entry sign_fallback_entry
                sign_fallback_slot sign_commit_entries
-               valid_fast_metablock valid_fast_commit_certificate
+               valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input try_fallback_metablock
                conductor_config acs_decision_delay
                (local_time (st_owner scheduled) event_time)
@@ -16222,7 +16222,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     cadence_local_pending_entries_preserved st st'.
@@ -16237,7 +16237,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -16252,7 +16252,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -16285,7 +16285,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timer_commands) ->
@@ -16325,7 +16325,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s)
            (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
@@ -16455,7 +16455,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate
              conductor_config acs_decision_delay
              h inp st)
@@ -16493,7 +16493,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate
              conductor_config acs_decision_delay
              h inp st)
@@ -16548,7 +16548,7 @@ Section McpCadenceLivenessProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
@@ -17233,7 +17233,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     cadence_local_entered_windows_have_pending st'.
@@ -17248,7 +17248,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -17262,7 +17262,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -17296,7 +17296,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timer_commands) ->
@@ -17336,7 +17336,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s)
            (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
@@ -17528,7 +17528,7 @@ Section McpCadenceLivenessProofs.
             (cadence_honest_input_handler
                validators decrypt_share recover_proposals
                sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate
+               valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate
                conductor_config acs_decision_delay
                h inp st_before)
@@ -17572,7 +17572,7 @@ Section McpCadenceLivenessProofs.
             (cadence_honest_input_handler
                validators decrypt_share recover_proposals
                sign_fallback_entry sign_commit_entries
-               valid_fast_commit_certificate
+               valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input valid_mvba_certificate
                conductor_config acs_decision_delay
                h inp st_before)
@@ -17662,7 +17662,7 @@ Section McpCadenceLivenessProofs.
                decrypt_share recover_proposals fallback_decoded_root
                sign_proposal_root sign_entry sign_fallback_entry
                sign_fallback_slot sign_commit_entries
-               valid_fast_metablock valid_fast_commit_certificate
+               valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
                valid_mvba_input try_fallback_metablock
                conductor_config acs_decision_delay
                (local_time (st_owner scheduled) event_time)
@@ -17811,7 +17811,7 @@ Section McpCadenceLivenessProofs.
          decrypt_share recover_proposals fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_fast_commit_certificate
+         valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
          valid_mvba_input try_fallback_metablock
          conductor_config acs_decision_delay
          (local_clock (st_owner scheduled) event_time)
@@ -18481,7 +18481,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     acs_current_window (cls_conductor st) <=
@@ -18497,7 +18497,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -18512,7 +18512,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -18545,7 +18545,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -18585,7 +18585,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s)
            (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
@@ -18701,7 +18701,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate
              conductor_config acs_decision_delay
              h inp st)
@@ -18732,7 +18732,7 @@ Section McpCadenceLivenessProofs.
           (cadence_honest_input_handler
              validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate valid_mvba_input
+             valid_commit_vote valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate
              conductor_config acs_decision_delay
              h inp st)
@@ -18780,7 +18780,7 @@ Section McpCadenceLivenessProofs.
              decrypt_share recover_proposals fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_fast_commit_certificate
+             valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
@@ -19115,7 +19115,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     acs_conductor_lookup_decision
@@ -19135,7 +19135,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -19152,7 +19152,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
@@ -19186,7 +19186,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -19229,7 +19229,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
@@ -19348,7 +19348,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            conductor_config acs_decision_delay
            h inp st)
@@ -19371,7 +19371,7 @@ Section McpCadenceLivenessProofs.
         (cadence_honest_input_handler
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            conductor_config acs_decision_delay
            h inp st)
@@ -19427,7 +19427,7 @@ Section McpCadenceLivenessProofs.
            decrypt_share recover_proposals fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_fast_commit_certificate
+           valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
            valid_mvba_input try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
@@ -19816,7 +19816,7 @@ Section McpCadenceLivenessProofs.
     cadence_honest_input_handler
       validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
-      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     In (COutputChorus (MOutputCompleted slot_no)) outputs ->
@@ -19837,7 +19837,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
@@ -19858,7 +19858,7 @@ Section McpCadenceLivenessProofs.
            FastCommitCert MvbaCert _ _ _
            validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate valid_mvba_input
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
@@ -19897,7 +19897,7 @@ Section McpCadenceLivenessProofs.
       decrypt_share recover_proposals fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
       valid_mvba_input try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
@@ -19948,7 +19948,7 @@ Section McpCadenceLivenessProofs.
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
            recover_proposals sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate conductor_config
+           valid_commit_vote valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
            (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.

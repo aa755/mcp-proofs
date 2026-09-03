@@ -152,6 +152,7 @@ Section McpPublicSafetyProofs.
     | McpFallbackCommitCertificate fallback_cert =>
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote
           s entries fallback_cert
     end.
 
