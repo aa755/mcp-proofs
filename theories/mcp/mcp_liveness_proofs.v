@@ -45776,6 +45776,34 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_try_emit_pending_fallback_commit_preserves_finalized
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    try_emit_pending_fallback_commit
+      validators decrypt_share sign_fallback_entry sign_commit_entries
+      me s slot_state = (slot_state', sent) ->
+    mss_finalized slot_state' = mss_finalized slot_state.
+  Proof using Type.
+    unfold try_emit_pending_fallback_commit.
+    destruct (mss_pending_mvba_decision slot_state) as [mb|]; simpl.
+    {
+      destruct
+        (decidable.bool_decide
+           (metablock_slot mb = s /\
+            mss_finalized slot_state = false /\
+            length (metablock_evidence mb) <= length validators)); simpl.
+      {
+        destruct
+          (fallback_commit_assigned_chunks
+             me (metablock_evidence mb) (mss_chunks slot_state));
+          intros Hstep; inversion Hstep; subst; reflexivity.
+      }
+      intros Hstep; inversion Hstep; subst; reflexivity.
+    }
+    intros Hstep; inversion Hstep; subst; reflexivity.
+  Qed.
+
   Lemma mcp_liveness_honest_input_handler_finalized_slots_completed_state
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -45828,20 +45856,35 @@ Section McpLivenessProofs.
                valid_commit_vote valid_fast_commit_certificate retained).
           {
             destruct
-              (@finalize_retained_certificate
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _
-                 validators recover_proposals retained opened_state)
-              as [[finalization_outputs finalization_state] finalization_sent]
-              eqn:Hfinalize.
-            intros Hhandler Hstate.
-            inversion Hhandler; subst; clear Hhandler.
-            eapply
-              mcp_liveness_finalize_retained_certificate_finalized_slots_completed_state.
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained opened_state).
             {
-              exact Hfinalize.
+              destruct
+                (@finalize_retained_certificate
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert _
+                   validators recover_proposals retained opened_state)
+                as [[finalization_outputs finalization_state] finalization_sent]
+                eqn:Hfinalize.
+              intros Hhandler Hstate.
+              inversion Hhandler; subst; clear Hhandler.
+              eapply
+                mcp_liveness_finalize_retained_certificate_finalized_slots_completed_state.
+              {
+                exact Hfinalize.
+              }
+              {
+                subst opened_state.
+                apply
+                  mcp_liveness_open_slot_and_skip_lower_finalized_slots_completed_state.
+                exact Hstate.
+              }
             }
             {
+              intros Hhandler Hstate.
+              inversion Hhandler; subst; clear Hhandler.
               subst opened_state.
               apply
                 mcp_liveness_open_slot_and_skip_lower_finalized_slots_completed_state.
@@ -45877,9 +45920,31 @@ Section McpLivenessProofs.
             mss_mvba_invoked (get_slot_state decision_slot st) = true /\
             slot_finalized decision_slot st = false)).
       {
+        destruct
+          (try_emit_pending_fallback_commit
+             validators decrypt_share sign_fallback_entry sign_commit_entries
+             me decision_slot
+             (set_pending_mvba_decision mb
+                (get_slot_state decision_slot st)))
+          as [pending_state pending_sent] eqn:Hpending.
         intros Hhandler Hstate.
         inversion Hhandler; subst; clear Hhandler.
-        exact Hstate.
+        eapply mcp_liveness_put_slot_state_finalized_slots_completed_state.
+        {
+          exact Hstate.
+        }
+        {
+          intros Hfinalized.
+          apply Hstate.
+          unfold slot_finalized.
+          rewrite
+            (mcp_liveness_try_emit_pending_fallback_commit_preserves_finalized
+               me decision_slot
+               (set_pending_mvba_decision mb
+                  (get_slot_state decision_slot st)) Hpending)
+            in Hfinalized.
+          exact Hfinalized.
+        }
       }
       {
         intros Hhandler Hstate.
