@@ -3098,7 +3098,9 @@ Section McpProtocol.
             let st' :=
               put_slot_state
                 s (record_chunk eligible_for_vote chunk slot_state) st in
-            continue_after_chunk_progress me s ([], st', [])
+            if active_participating s st
+            then continue_after_chunk_progress me s ([], st', [])
+            else ([], st', [])
           else ([], st, [])
         else ([], st, [])
     | MMsgVote vote =>

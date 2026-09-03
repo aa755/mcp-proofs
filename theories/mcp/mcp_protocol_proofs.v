@@ -9571,34 +9571,40 @@ Section McpNetHandlerProofs.
                 slot_state chunk_state))
           as [[recovery_outputs recovery_state] recovery_sent]
           eqn:Hrecovery.
-        simpl.
-        rewrite List.length_app.
-        pose proof
-          (@try_emit_pending_fallback_commit_sent_length_le
-             Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-             _ _ validators sign_fallback_entry sign_commit_entries decrypt_share
-             me (chunk_header_slot (chunk_message_header chunk))
-             (get_slot_state
-                (chunk_header_slot (chunk_message_header chunk)) chunk_state))
-          as Hfallback_length.
-        rewrite Hfallback in Hfallback_length.
-        simpl in Hfallback_length.
-        pose proof
-          (retry_retained_finalization_sent_length_le
-             (chunk_header_slot (chunk_message_header chunk))
-             (put_slot_state
-                (chunk_header_slot (chunk_message_header chunk))
-                slot_state chunk_state))
-          as Hrecovery_length.
-        rewrite Hrecovery in Hrecovery_length.
-        simpl in Hrecovery_length.
-        eapply Nat.le_trans.
+        destruct
+          (active_participating
+             (chunk_header_slot (chunk_message_header chunk)) st);
+          simpl.
         {
-          eapply Nat.add_le_mono.
-          { exact Hfallback_length. }
-          { exact Hrecovery_length. }
+          rewrite List.length_app.
+          pose proof
+            (@try_emit_pending_fallback_commit_sent_length_le
+               Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+               _ _ validators sign_fallback_entry sign_commit_entries decrypt_share
+               me (chunk_header_slot (chunk_message_header chunk))
+               (get_slot_state
+                  (chunk_header_slot (chunk_message_header chunk)) chunk_state))
+            as Hfallback_length.
+          rewrite Hfallback in Hfallback_length.
+          simpl in Hfallback_length.
+          pose proof
+            (retry_retained_finalization_sent_length_le
+               (chunk_header_slot (chunk_message_header chunk))
+               (put_slot_state
+                  (chunk_header_slot (chunk_message_header chunk))
+                  slot_state chunk_state))
+            as Hrecovery_length.
+          rewrite Hrecovery in Hrecovery_length.
+          simpl in Hrecovery_length.
+          eapply Nat.le_trans.
+          {
+            eapply Nat.add_le_mono.
+            { exact Hfallback_length. }
+            { exact Hrecovery_length. }
+          }
+          nia.
         }
-        nia.
+        { lia. }
       }
       {
         lia.
@@ -10877,18 +10883,20 @@ Section McpNetHandlerProofs.
             put_slot_state s
               (record_chunk (bool_decide (now <= slot_deadline s)) chunk
                  (get_slot_state s st)) st).
-          change
-            (let '(_, st', _) :=
-               @continue_after_chunk_progress
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _ _ _
-                 validators decrypt_share recover_proposals
-                 sign_fallback_entry sign_commit_entries valid_commit_vote
-                 valid_fast_commit_certificate me s ([], st_chunk, []) in
-             log_extends (mls_log st) (mls_log st')).
-          apply continue_after_chunk_progress_log_extends.
-          unfold st_chunk.
-          rewrite put_slot_state_preserves_log.
+          destruct (active_participating s st) eqn:Hactive; simpl.
+          { change
+              (let '(_, st', _) :=
+                 @continue_after_chunk_progress
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert _ _ _
+                   validators decrypt_share recover_proposals
+                   sign_fallback_entry sign_commit_entries valid_commit_vote
+                   valid_fast_commit_certificate me s ([], st_chunk, []) in
+               log_extends (mls_log st) (mls_log st')).
+            apply continue_after_chunk_progress_log_extends.
+            unfold st_chunk.
+            rewrite put_slot_state_preserves_log.
+            apply log_extends_refl. }
           apply log_extends_refl. }
         apply log_extends_refl. }
       apply log_extends_refl. }
@@ -11282,13 +11290,17 @@ Section McpNetHandlerProofs.
             put_slot_state s
               (record_chunk (bool_decide (now <= slot_deadline s)) chunk
                  (get_slot_state s st)) st).
-          eapply
-            (continue_after_chunk_progress_log_output_matches_state
-               me s [] st_chunk []
-               (outputs := outs) (st' := st') (sent := sent) log).
-          { intros log' Hin'. contradiction. }
-          { simpl. exact Hhandler. }
-          exact Hin. }
+          fold s st_chunk in Hhandler.
+          destruct (active_participating s st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (continue_after_chunk_progress_log_output_matches_state
+                 me s [] st_chunk []
+                 (outputs := outs) (st' := st') (sent := sent) log).
+            { intros log' Hin'. contradiction. }
+            { exact Hhandler. }
+            exact Hin. }
+          inversion Hhandler; subst; simpl in Hin; contradiction. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     { destruct
@@ -11789,13 +11801,17 @@ Section McpNetHandlerProofs.
             put_slot_state s
               (record_chunk (bool_decide (now <= slot_deadline s)) chunk
                  (get_slot_state s st)) st).
-          eapply
-            (continue_after_chunk_progress_finalized_output_matches_state
-               me s [] st_chunk []
-               (outputs := outs) (st' := st') (sent := sent) pv).
-          { intros pv' Hin'. contradiction. }
-          { exact Hhandler. }
-          exact Hin.
+          fold s st_chunk in Hhandler.
+          destruct (active_participating s st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (continue_after_chunk_progress_finalized_output_matches_state
+                 me s [] st_chunk []
+                 (outputs := outs) (st' := st') (sent := sent) pv).
+            { intros pv' Hin'. contradiction. }
+            { exact Hhandler. }
+            exact Hin. }
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -12312,13 +12328,17 @@ Section McpNetHandlerProofs.
             put_slot_state s
               (record_chunk (bool_decide (now <= slot_deadline s)) chunk
                  (get_slot_state s st)) st).
-          eapply
-            (continue_after_chunk_progress_completed_output_matches_state
-               me s [] st_chunk []
-               (outputs := outs) (st' := st') (sent := sent) slot_no).
-          { intros slot_no' Hin'. contradiction. }
-          { exact Hhandler. }
-          exact Hin.
+          fold s st_chunk in Hhandler.
+          destruct (active_participating s st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (continue_after_chunk_progress_completed_output_matches_state
+                 me s [] st_chunk []
+                 (outputs := outs) (st' := st') (sent := sent) slot_no).
+            { intros slot_no' Hin'. contradiction. }
+            { exact Hhandler. }
+            exact Hin. }
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -12854,14 +12874,18 @@ Section McpNetHandlerProofs.
             put_slot_state s
               (record_chunk (bool_decide (now <= slot_deadline s)) chunk
                  (get_slot_state s st)) st).
-          eapply
-            (continue_after_chunk_progress_completed_output_not_skipped_before
-               me s [] (base_st := st_chunk) (before := st) []
-               (outputs := outs) (st' := st') (sent := sent) slot_no).
-          { intros slot_no' Hin'. contradiction. }
-          { unfold st_chunk. apply put_slot_state_skipped_slots_preserved. }
-          { exact Hhandler. }
-          exact Hin.
+          fold s st_chunk in Hhandler.
+          destruct (active_participating s st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (continue_after_chunk_progress_completed_output_not_skipped_before
+                 me s [] (base_st := st_chunk) (before := st) []
+                 (outputs := outs) (st' := st') (sent := sent) slot_no).
+            { intros slot_no' Hin'. contradiction. }
+            { unfold st_chunk. apply put_slot_state_skipped_slots_preserved. }
+            { exact Hhandler. }
+            exact Hin. }
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -13446,30 +13470,36 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          eapply
-            (continue_after_chunk_progress_no_opened_output
-               me
-               (chunk_header_slot (chunk_message_header chunk))
-               []
-               (
-                  put_slot_state
-                    (chunk_header_slot (chunk_message_header chunk))
-                    (record_chunk
-                       (bool_decide
-                          (now <=
-                           slot_deadline
-                             (chunk_header_slot
-                                (chunk_message_header chunk))))
-                       chunk
-                       (get_slot_state
-                          (chunk_header_slot (chunk_message_header chunk)) st))
-                    st)
-               []
-               (outputs := outs) (st' := st') (sent := sent)
-               opened).
-          { intros opened' Hin'. contradiction. }
-          { exact Hhandler. }
-          exact Hin.
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (continue_after_chunk_progress_no_opened_output
+                 me
+                 (chunk_header_slot (chunk_message_header chunk))
+                 []
+                 (
+                    put_slot_state
+                      (chunk_header_slot (chunk_message_header chunk))
+                      (record_chunk
+                         (bool_decide
+                            (now <=
+                             slot_deadline
+                               (chunk_header_slot
+                                  (chunk_message_header chunk))))
+                         chunk
+                         (get_slot_state
+                            (chunk_header_slot (chunk_message_header chunk)) st))
+                      st)
+                 []
+                 (outputs := outs) (st' := st') (sent := sent)
+                 opened).
+            { intros opened' Hin'. contradiction. }
+            { exact Hhandler. }
+            exact Hin. }
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -13990,22 +14020,28 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_local_state_wf
-               me (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)
-               []).
-          { exact Hrecover. }
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_local_state_wf
+                 me (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)
+                 []).
+            { exact Hrecover. }
+            apply put_slot_state_local_state_wf.
+            exact Hwf. }
           apply put_slot_state_local_state_wf.
           exact Hwf.
         }
@@ -14571,25 +14607,31 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_local_state_uses_slots
-               (slot_ok := slot_ok)
-               me (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)
-               []).
-          { exact Hrecover_slot. }
-          { exact Hfast_slot. }
-          { exact Hfallback_slot. }
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_local_state_uses_slots
+                 (slot_ok := slot_ok)
+                 me (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)
+                 []).
+            { exact Hrecover_slot. }
+            { exact Hfast_slot. }
+            { exact Hfallback_slot. }
+            apply put_slot_state_uses_slots.
+            exact Huses. }
           apply put_slot_state_uses_slots.
           exact Huses.
         }
@@ -15172,23 +15214,29 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_local_state_vectors_satisfy
-               (P := P) me (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)
-               []).
-          { exact Hfast_vector. }
-          { exact Hfallback_vector. }
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_local_state_vectors_satisfy
+                 (P := P) me (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)
+                 []).
+            { exact Hfast_vector. }
+            { exact Hfallback_vector. }
+            apply put_slot_state_vectors_satisfy.
+            exact Hsatisfy. }
           apply put_slot_state_vectors_satisfy.
           exact Hsatisfy.
         }
