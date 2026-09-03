@@ -71863,6 +71863,32 @@ Section McpLivenessProofs.
     reflexivity.
   Qed.
 
+  Lemma mcp_liveness_process_retained_preserves_retained_certificates
+      (retained :
+        @RetainedFinalizationCertificate
+          Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_retained_finalization_certificate
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate retained st =
+      (outs, st', sent) ->
+    mls_finalization_certificates st' =
+    mls_finalization_certificates st.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate retained st).
+    {
+      eapply mcp_liveness_finalize_preserves_retained_certificates.
+    }
+    intros Hstep.
+    inversion Hstep; reflexivity.
+  Qed.
+
   Lemma mcp_liveness_retry_preserves_retained_certificates
       (s : SlotT) (st st' : McpLocalStateT)
       (outs : list McpOutputT)
@@ -72226,7 +72252,15 @@ Section McpLivenessProofs.
           (slot_state :=
              if vote_seen vote (mss_votes slot_state0)
              then slot_state0
-             else record_vote vote slot_state0).
+             else
+               record_vote vote
+                 (record_valid_vote_chunks
+                    valid_chunk_message
+                    (decidable.bool_decide
+                       (now <= slot_deadline (vote_message_slot vote)))
+                    (vote_message_chunks vote) slot_state0)).
+        fold slot_state0.
+        fold slot_state.
         destruct
           (try_fast_metablock
              (vote_message_slot vote) (mss_votes slot_state))
@@ -72243,10 +72277,16 @@ Section McpLivenessProofs.
                  valid_fast_metablock valid_commit_vote valid_mvba_input
                  try_fallback_metablock me now
                  (vote_message_slot vote) fast_mb slot_state)
-              as [[slot_state' phase_outs] phase_sent].
+              as [[slot_state' phase_outs] phase_sent] eqn:Hprocess.
             intros Hhandler.
-            inversion Hhandler; subst.
             left.
+            transitivity
+              (mls_finalization_certificates
+                 (put_slot_state (vote_message_slot vote) slot_state' st)).
+            {
+              eapply mcp_liveness_continue_preserves_retained_certificates.
+              exact Hhandler.
+            }
             reflexivity.
           }
           {
@@ -72261,8 +72301,12 @@ Section McpLivenessProofs.
                  (put_slot_state (vote_message_slot vote) slot_state st))
               as [[phase_outs phase_st] phase_sent] eqn:Hphase.
             intros Hhandler.
-            inversion Hhandler; subst.
             left.
+            transitivity (mls_finalization_certificates phase_st).
+            {
+              eapply mcp_liveness_continue_preserves_retained_certificates.
+              exact Hhandler.
+            }
             rewrite
               (mcp_liveness_slot_phase_preserves_retained_certificates
                  me now (vote_message_slot vote)
@@ -72283,8 +72327,12 @@ Section McpLivenessProofs.
                (put_slot_state (vote_message_slot vote) slot_state st))
             as [[phase_outs phase_st] phase_sent] eqn:Hphase.
           intros Hhandler.
-          inversion Hhandler; subst.
           left.
+          transitivity (mls_finalization_certificates phase_st).
+          {
+            eapply mcp_liveness_continue_preserves_retained_certificates.
+            exact Hhandler.
+          }
           rewrite
             (mcp_liveness_slot_phase_preserves_retained_certificates
                me now (vote_message_slot vote)
@@ -72364,14 +72412,16 @@ Section McpLivenessProofs.
                    (commit_vote_entries commit_vote)
                    commit_cert).
             destruct
-              (finalize_retained_certificate
-                 validators recover_proposals retained
+              (process_retained_finalization_certificate
+                 validators recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate retained
                  (remember_finalization_certificate
                     retained
                     (put_slot_state
                        (commit_vote_slot commit_vote) slot_state st)))
               as [[finalization_outs finalization_st] finalization_sent]
-              eqn:Hfinalize.
+              eqn:Hprocess.
             intros Hhandler.
             inversion Hhandler; subst.
             right.
@@ -72379,8 +72429,13 @@ Section McpLivenessProofs.
             split.
             {
               rewrite
-                (mcp_liveness_finalize_preserves_retained_certificates
-                   Hfinalize).
+                (mcp_liveness_process_retained_preserves_retained_certificates
+                   retained
+                   (remember_finalization_certificate
+                      retained
+                      (put_slot_state
+                         (commit_vote_slot commit_vote) slot_state st))
+                   Hprocess).
               subst retained.
               reflexivity.
             }
@@ -72427,11 +72482,13 @@ Section McpLivenessProofs.
         destruct (active_participating qc_slot st).
         {
           destruct
-            (finalize_retained_certificate
-               validators recover_proposals retained
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
                (remember_finalization_certificate retained st))
             as [[finalization_outs finalization_st] finalization_sent]
-            eqn:Hfinalize.
+            eqn:Hprocess.
           intros Hhandler.
           inversion Hhandler; subst.
           right.
@@ -72439,8 +72496,9 @@ Section McpLivenessProofs.
           split.
           {
             rewrite
-              (mcp_liveness_finalize_preserves_retained_certificates
-                 Hfinalize).
+              (mcp_liveness_process_retained_preserves_retained_certificates
+                 retained (remember_finalization_certificate retained st)
+                 Hprocess).
             subst retained.
             reflexivity.
           }
@@ -72564,15 +72622,17 @@ Section McpLivenessProofs.
                    (fallback_commit_vote_entries fallback_commit_vote)
                    fallback_cert).
             destruct
-              (finalize_retained_certificate
-                 validators recover_proposals retained
+              (process_retained_finalization_certificate
+                 validators recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate retained
                  (remember_finalization_certificate
                     retained
                     (put_slot_state
                        (fallback_commit_vote_slot fallback_commit_vote)
                        slot_state st)))
               as [[finalization_outs finalization_st] finalization_sent]
-              eqn:Hfinalize.
+              eqn:Hprocess.
             intros Hhandler.
             inversion Hhandler; subst.
             right.
@@ -72580,8 +72640,14 @@ Section McpLivenessProofs.
             split.
             {
               rewrite
-                (mcp_liveness_finalize_preserves_retained_certificates
-                   Hfinalize).
+                (mcp_liveness_process_retained_preserves_retained_certificates
+                   retained
+                   (remember_finalization_certificate
+                      retained
+                      (put_slot_state
+                         (fallback_commit_vote_slot fallback_commit_vote)
+                         slot_state st))
+                   Hprocess).
               subst retained.
               reflexivity.
             }
@@ -72630,11 +72696,13 @@ Section McpLivenessProofs.
         destruct (active_participating fallback_qc_slot st).
         {
           destruct
-            (finalize_retained_certificate
-               validators recover_proposals retained
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
                (remember_finalization_certificate retained st))
             as [[finalization_outs finalization_st] finalization_sent]
-            eqn:Hfinalize.
+            eqn:Hprocess.
           intros Hhandler.
           inversion Hhandler; subst.
           right.
@@ -72642,8 +72710,9 @@ Section McpLivenessProofs.
           split.
           {
             rewrite
-              (mcp_liveness_finalize_preserves_retained_certificates
-                 Hfinalize).
+              (mcp_liveness_process_retained_preserves_retained_certificates
+                 retained (remember_finalization_certificate retained st)
+                 Hprocess).
             subst retained.
             reflexivity.
           }
@@ -73761,7 +73830,10 @@ Section McpLivenessProofs.
     destruct (active_participating s st).
     {
       rewrite
-        (mcp_liveness_finalize_preserves_retained_certificates
+        (mcp_liveness_process_retained_preserves_retained_certificates
+           (RetainedFastCommitCertificate s entries cert)
+           (remember_finalization_certificate
+              (RetainedFastCommitCertificate s entries cert) st)
            Hhandler).
       simpl.
       left.
@@ -73814,7 +73886,10 @@ Section McpLivenessProofs.
     destruct (active_participating s st).
     {
       rewrite
-        (mcp_liveness_finalize_preserves_retained_certificates
+        (mcp_liveness_process_retained_preserves_retained_certificates
+           (RetainedFallbackCommitCertificate s entries cert)
+           (remember_finalization_certificate
+              (RetainedFallbackCommitCertificate s entries cert) st)
            Hhandler).
       simpl.
       left.
