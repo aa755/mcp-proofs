@@ -55038,6 +55038,9 @@ Section McpLivenessProofs.
     valid_fast_commit_certificate s entries cert = true ->
     slot_finalized s st = false ->
     slot_skipped s st = false ->
+    entries_chunk_quorums_reached
+      validators entries
+      (mss_chunks (get_slot_state s st)) = true ->
     active_participating s st = true ->
     honest_net_handler
       validators phase_gap
@@ -55053,7 +55056,7 @@ Section McpLivenessProofs.
       (outs, st', sent) ->
     In (MOutputCompleted (slot_number s)) outs.
   Proof.
-    intros Hcert Hnot_finalized Hnot_skipped Hactive Hhandler.
+    intros Hcert Hnot_finalized Hnot_skipped Hchunks Hactive Hhandler.
     unfold honest_net_handler in Hhandler.
     cbn
       [effective_received_message erm_src erm_message
@@ -55070,6 +55073,25 @@ Section McpLivenessProofs.
       repeat split; assumption.
     }
     rewrite Hguard, Hactive in Hhandler.
+    unfold process_retained_finalization_certificate in Hhandler.
+    assert
+      (Hready :
+        retained_finalization_recovery_ready
+          validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote valid_fast_commit_certificate
+          (RetainedFastCommitCertificate s entries cert)
+          (remember_finalization_certificate
+             (RetainedFastCommitCertificate s entries cert) st) = true).
+    {
+      unfold retained_finalization_recovery_ready.
+      change
+        (valid_fast_commit_certificate s entries cert &&
+         entries_chunk_quorums_reached
+           validators entries (mss_chunks (get_slot_state s st)) = true).
+      rewrite Hcert, Hchunks.
+      reflexivity.
+    }
+    rewrite Hready in Hhandler.
     pose proof
       (mcp_liveness_finalize_retained_certificate_outputs_completed
          Hhandler) as Hcompleted.
@@ -55089,6 +55111,9 @@ Section McpLivenessProofs.
       s entries cert = true ->
     slot_finalized s st = false ->
     slot_skipped s st = false ->
+    entries_chunk_quorums_reached
+      validators entries
+      (mss_chunks (get_slot_state s st)) = true ->
     active_participating s st = true ->
     honest_net_handler
       validators phase_gap
@@ -55104,7 +55129,7 @@ Section McpLivenessProofs.
       (outs, st', sent) ->
     In (MOutputCompleted (slot_number s)) outs.
   Proof.
-    intros Hcert Hnot_finalized Hnot_skipped Hactive Hhandler.
+    intros Hcert Hnot_finalized Hnot_skipped Hchunks Hactive Hhandler.
     unfold honest_net_handler in Hhandler.
     cbn
       [effective_received_message erm_src erm_message
@@ -55124,6 +55149,27 @@ Section McpLivenessProofs.
       repeat split; assumption.
     }
     rewrite Hguard, Hactive in Hhandler.
+    unfold process_retained_finalization_certificate in Hhandler.
+    assert
+      (Hready :
+        retained_finalization_recovery_ready
+          validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote valid_fast_commit_certificate
+          (RetainedFallbackCommitCertificate s entries cert)
+          (remember_finalization_certificate
+             (RetainedFallbackCommitCertificate s entries cert) st) = true).
+    {
+      unfold retained_finalization_recovery_ready.
+      change
+        (fallback_commit_certificate_valid
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote s entries cert &&
+         entries_chunk_quorums_reached
+           validators entries (mss_chunks (get_slot_state s st)) = true).
+      rewrite Hcert, Hchunks.
+      reflexivity.
+    }
+    rewrite Hready in Hhandler.
     pose proof
       (mcp_liveness_finalize_retained_certificate_outputs_completed
          Hhandler) as Hcompleted.
