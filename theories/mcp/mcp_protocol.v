@@ -1147,6 +1147,12 @@ Section McpProtocol.
     (* Whether this validator already proposed a value to MVBA. *)
     mss_mvba_invoked : bool;
     (*
+      A certified MVBA decision whose fallback commit vote is waiting for this
+      validator's assigned chunks.  The paper requires those chunks to be
+      re-broadcast before the share-bearing commit vote is cast.
+    *)
+    mss_pending_mvba_decision : option MetaBlock;
+    (*
       Valid received messages whose response rule was blocked because this
       validator had not yet started participating in the slot.  The paper
       requires these messages to remain buffered; opening the slot releases
@@ -1215,6 +1221,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := [];
       mss_path_vote := PathVoteNone;
       mss_mvba_invoked := false;
+      mss_pending_mvba_decision := None;
       mss_buffered_messages := [];
       mss_finalized := false;
     |}.
@@ -1304,6 +1311,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := mss_path_vote slot_state;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
       mss_buffered_messages := messages;
       mss_finalized := mss_finalized slot_state;
     |}.
@@ -1613,6 +1621,176 @@ Section McpProtocol.
             chunk_header_slot (chunk_message_header chunk) = s))
       chunks.
 
+  (**
+    A locally stored chunk is one distinct erasure-code symbol for [entry].
+    This predicate does not repeat [valid_chunk_message]: [mss_chunks] is the
+    post-validation DA store, and both standalone and vote-carried chunks pass
+    that verifier before [record_chunk] inserts them.
+  *)
+  Definition chunk_matches_entry_for_recipient
+      (entry : Entry) (recipient : Validator)
+      (chunk : ChunkMessage) : bool :=
+    let header := chunk_message_header chunk in
+    match entry_root entry with
+    | None => false
+    | Some root =>
+        bool_decide
+          (chunk_message_recipient chunk = recipient /\
+           chunk_header_slot header = entry_slot entry /\
+           chunk_header_proposer header = entry_proposer entry /\
+           chunk_header_root header = root)
+    end.
+
+  (**
+    A positive entry is decodable once the local DA store contains [f+1]
+    valid symbols at distinct registered validator indices.  Negative entries
+    require no proposal data.  Counting over [validators] prevents duplicate
+    packet deliveries from being counted twice.
+  *)
+  Definition entry_chunk_quorum_reached
+      (entry : Entry) (chunks : list ChunkMessage) : bool :=
+    match entry_root entry with
+    | None => true
+    | Some _ =>
+        bool_decide
+          (mcp_fallback_qc_size <=
+           length
+             (List.filter
+                (fun recipient =>
+                   existsb
+                     (chunk_matches_entry_for_recipient entry recipient)
+                     chunks)
+                validators))
+    end.
+
+  Definition entries_chunk_quorums_reached
+      (entries : list Entry) (chunks : list ChunkMessage) : bool :=
+    List.forallb
+      (fun entry => entry_chunk_quorum_reached entry chunks)
+      entries.
+
+  (**
+    Local precondition for the paper's blocking [recoverProposals] operation.
+    Certificate validity supplies a quorum of verified slot-key shares in the
+    public concrete instantiation, while [entries_chunk_quorums_reached]
+    checks the receiver's own DA store for enough distinct chunks.
+  *)
+  Definition retained_finalization_recovery_ready
+      (cert : RetainedFinalizationCertificate)
+      (st : McpLocalState) : bool :=
+    let s := retained_finalization_slot cert in
+    retained_finalization_certificate_valid cert &&
+    entries_chunk_quorums_reached
+      (retained_finalization_entries cert)
+      (mss_chunks (get_slot_state s st)).
+
+  Definition set_pending_mvba_decision
+      (mb : MetaBlock) (slot_state : McpSlotState) : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_vote_chunks := mss_vote_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_own_vote_sent := mss_own_vote_sent slot_state;
+      mss_fast_block_sent := mss_fast_block_sent slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_pending_mvba_decision := Some mb;
+      mss_buffered_messages := mss_buffered_messages slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition clear_pending_mvba_decision
+      (slot_state : McpSlotState) : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_vote_chunks := mss_vote_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_own_vote_sent := mss_own_vote_sent slot_state;
+      mss_fast_block_sent := mss_fast_block_sent slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_pending_mvba_decision := None;
+      mss_buffered_messages := mss_buffered_messages slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition assigned_chunk_for_entry
+      (me : Validator) (entry : Entry) (chunks : list ChunkMessage)
+      : option ChunkMessage :=
+    List.find (chunk_matches_entry_for_recipient entry me) chunks.
+
+  Fixpoint fallback_commit_assigned_chunks
+      (me : Validator) (evidence : list (Validator * Evidence))
+      (chunks : list ChunkMessage) : option (list ChunkMessage) :=
+    match evidence with
+    | [] => Some []
+    | (_, EvidenceFallbackQC entry _) :: rest =>
+        match entry_root entry with
+        | None => fallback_commit_assigned_chunks me rest chunks
+        | Some _ =>
+            match assigned_chunk_for_entry me entry chunks,
+                  fallback_commit_assigned_chunks me rest chunks with
+            | Some chunk, Some rest_chunks => Some (chunk :: rest_chunks)
+            | _, _ => None
+            end
+        end
+    | _ :: rest => fallback_commit_assigned_chunks me rest chunks
+    end.
+
+  Definition chunk_broadcasts
+      (chunks : list ChunkMessage) : list (Validator * McpMessage) :=
+    List.flat_map (fun chunk => broadcast (MMsgChunk chunk)) chunks.
+
+  (**
+    Complete a pending fallback decision only after the paper's assigned-chunk
+    wait has cleared.  The assigned chunks are broadcast before the commit
+    vote in the returned send list, and the pending decision is cleared so a
+    later chunk delivery cannot emit a duplicate vote.
+  *)
+  Definition try_emit_pending_fallback_commit
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : McpSlotState * list (Validator * McpMessage) :=
+    match mss_pending_mvba_decision slot_state with
+    | None => (slot_state, [])
+    | Some mb =>
+        (* A paper meta-block has at most one item per registered proposer.
+           Enforcing that bound here also prevents a malformed MVBA callback
+           from amplifying one input into an unbounded chunk broadcast. *)
+        if bool_decide
+             (metablock_slot mb = s /\
+              mss_finalized slot_state = false /\
+              length (metablock_evidence mb) <= length validators)
+        then
+          match
+            fallback_commit_assigned_chunks
+              me (metablock_evidence mb) (mss_chunks slot_state)
+          with
+          | None => (slot_state, [])
+          | Some chunks =>
+              let entries := metablock_entries mb in
+              let vote :=
+                mkFallbackCommitVoteRecord
+                  s me entries
+                  (sign_fallback_entry me (fallback_commit_marker me s))
+                  (sign_commit_entries me s entries)
+                  (decrypt_share me s) in
+              (clear_pending_mvba_decision slot_state,
+               chunk_broadcasts chunks ++
+               broadcast (MMsgFallbackCommitVote vote))
+          end
+        else (slot_state, [])
+    end.
+
   Definition mark_slot_finalized
       (slot_state : McpSlotState) : McpSlotState :=
     {|
@@ -1628,6 +1806,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := mss_path_vote slot_state;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
       mss_buffered_messages := mss_buffered_messages slot_state;
       mss_finalized := true;
     |}.
@@ -1673,6 +1852,39 @@ Section McpProtocol.
      update_slot_state s mark_slot_finalized st',
      broadcast (retained_finalization_message cert)).
 
+  (**
+    Process a valid commitment proof without pretending that DA recovery is
+    instantaneous.  The proof is re-broadcast immediately.  Finalization is
+    emitted only when the receiver locally has the chunks and share-bearing
+    certificate required by [retained_finalization_recovery_ready].
+  *)
+  Definition process_retained_finalization_certificate
+      (cert : RetainedFinalizationCertificate)
+      (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) :=
+    if retained_finalization_recovery_ready cert st
+    then finalize_retained_certificate cert st
+    else ([], st, broadcast (retained_finalization_message cert)).
+
+  (** Retry a previously retained proof after local DA state has advanced. *)
+  Definition retry_retained_finalization
+      (s : SlotT) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) :=
+    if slot_finalized s st
+    then ([], st, [])
+    else if slot_skipped s st
+    then ([], st, [])
+    else
+      match finalization_certificate_for s (mls_finalization_certificates st) with
+      | Some cert =>
+          if retained_finalization_recovery_ready cert st
+          then finalize_retained_certificate cert st
+          else ([], st, [])
+      | None => ([], st, [])
+      end.
+
   Definition honest_input_handler
       (me : Validator) (inp : McpInput) (st : McpLocalState)
       : list McpOutput * McpLocalState *
@@ -1707,9 +1919,16 @@ Section McpProtocol.
           | Some cert =>
               if retained_finalization_certificate_valid cert
               then
-                let '(outputs, st'', sent) :=
-                  finalize_retained_certificate cert st' in
-                (MOutputOpened s :: outputs, st'', sent)
+                if retained_finalization_recovery_ready cert st'
+                then
+                  let '(outputs, st'', sent) :=
+                    finalize_retained_certificate cert st' in
+                  (MOutputOpened s :: outputs, st'', sent)
+                else
+                  ([MOutputOpened s; MOutputLog (mls_log st')],
+                   st',
+                   broadcast (retained_finalization_message cert) ++
+                   replay_sent)
               else
                 ([MOutputOpened s; MOutputLog (mls_log st')],
                  st',
@@ -1729,22 +1948,20 @@ Section McpProtocol.
               mss_mvba_invoked slot_state = true /\
               slot_finalized s st = false)
         then
-          let entries := metablock_entries mb in
-          let vote :=
-            mkFallbackCommitVoteRecord
-              s me entries
-              (sign_fallback_entry me (fallback_commit_marker me s))
-              (sign_commit_entries me s entries)
-              (decrypt_share me s) in
-          (* The vote is deliberately not inserted here.  It is broadcast to
-             every validator, including [me], and the ordinary message handler
-             records and aggregates it on delivery.  Inserting it here without
-             also running aggregation can strand a quorum: if this local vote
-             is the quorum-forming insertion, its later self-delivery is a
-             duplicate and no event attempts certificate construction. *)
+          let slot_state_pending :=
+            set_pending_mvba_decision mb slot_state in
+          let pending_result :=
+            try_emit_pending_fallback_commit me s slot_state_pending in
+          (*
+            The decision remains pending when an assigned fallback chunk is
+            missing.  A later chunk receive retries this transition.  When it
+            fires, the vote is deliberately not inserted locally: its normal
+            self-delivery records and aggregates it, exactly like every other
+            broadcast commit vote.
+          *)
           ([],
-           st,
-           broadcast (MMsgFallbackCommitVote vote))
+           put_slot_state s (fst pending_result) st,
+           snd pending_result)
         else ([], st, [])
     end.
 
@@ -2444,9 +2661,10 @@ Section McpProtocol.
         mss_fallback_votes := vote :: mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
-        mss_path_vote := mss_path_vote slot_state;
-        mss_mvba_invoked := mss_mvba_invoked slot_state;
-        mss_buffered_messages := mss_buffered_messages slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
+      mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
 
@@ -2473,6 +2691,7 @@ Section McpProtocol.
           mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := mss_path_vote slot_state;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
           mss_buffered_messages := mss_buffered_messages slot_state;
           mss_finalized := mss_finalized slot_state;
         |} in
@@ -2507,6 +2726,8 @@ Section McpProtocol.
             mss_fallback_commit_votes slot_state_recorded;
           mss_path_vote := PathVoteFallback;
           mss_mvba_invoked := mss_mvba_invoked slot_state_recorded;
+          mss_pending_mvba_decision :=
+            mss_pending_mvba_decision slot_state_recorded;
           mss_buffered_messages := mss_buffered_messages slot_state_recorded;
           mss_finalized := mss_finalized slot_state_recorded;
         |} in
@@ -2536,6 +2757,7 @@ Section McpProtocol.
            mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
            mss_path_vote := mss_path_vote slot_state;
            mss_mvba_invoked := true;
+           mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
            mss_buffered_messages := mss_buffered_messages slot_state;
            mss_finalized := mss_finalized slot_state;
          |},
@@ -2642,9 +2864,29 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
         mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
+
+  (**
+    Ingest the chunks transported by an accepted proposal-vote message through
+    the same validation and deduplication path as standalone chunk messages.
+    Only chunks arriving before the local deadline may affect this validator's
+    own first-round vote; all valid chunks remain available to later recovery.
+  *)
+  Fixpoint record_valid_vote_chunks
+      (eligible_for_vote : bool) (chunks : list ChunkMessage)
+      (slot_state : McpSlotState) : McpSlotState :=
+    match chunks with
+    | [] => slot_state
+    | chunk :: rest =>
+        let slot_state' :=
+          if valid_chunk_message chunk
+          then record_chunk eligible_for_vote chunk slot_state
+          else slot_state in
+        record_valid_vote_chunks eligible_for_vote rest slot_state'
+    end.
 
   Definition record_vote
       (vote : VoteMessage) (slot_state : McpSlotState)
@@ -2665,6 +2907,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
         mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
@@ -2688,6 +2931,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
         mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
@@ -2712,6 +2956,7 @@ Section McpProtocol.
           vote :: mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
         mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
@@ -2731,6 +2976,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := PathVoteFast;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
       mss_buffered_messages := mss_buffered_messages slot_state;
       mss_finalized := mss_finalized slot_state;
     |}.
@@ -2760,6 +3006,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
         mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |} in
@@ -2779,6 +3026,7 @@ Section McpProtocol.
           mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := mss_path_vote slot_state;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_pending_mvba_decision := mss_pending_mvba_decision slot_state;
           mss_buffered_messages := mss_buffered_messages slot_state;
           mss_finalized := mss_finalized slot_state;
         |} in
@@ -2811,6 +3059,28 @@ Section McpProtocol.
       slot_mvba_phase_step now s slot_state1 in
     (slot_state2, outs_fast ++ outs_mvba, sent_fast).
 
+  (**
+    After a handler ingests chunks, retry the two protocol actions that may
+    have been blocked on them: the assigned-chunk wait before a fallback
+    commit vote, and proposal recovery behind a retained commitment proof.
+  *)
+  Definition continue_after_chunk_progress
+      (me : Validator) (s : SlotT)
+      (result : list McpOutput * McpLocalState *
+        list (Validator * McpMessage))
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) :=
+    let '(outputs, st, sent) := result in
+    let slot_state := get_slot_state s st in
+    let '(slot_state', fallback_sent) :=
+      try_emit_pending_fallback_commit me s slot_state in
+    let st' := put_slot_state s slot_state' st in
+    let '(recovery_outputs, st'', recovery_sent) :=
+      retry_retained_finalization s st' in
+    (outputs ++ recovery_outputs,
+     st'',
+     sent ++ fallback_sent ++ recovery_sent).
+
   Definition honest_protocol_message_handler
       (now : LocalTime)
       (me src : Validator) (msg : McpMessage) (st : McpLocalState)
@@ -2828,7 +3098,7 @@ Section McpProtocol.
             let st' :=
               put_slot_state
                 s (record_chunk eligible_for_vote chunk slot_state) st in
-            ([], st', [])
+            continue_after_chunk_progress me s ([], st', [])
           else ([], st, [])
         else ([], st, [])
     | MMsgVote vote =>
@@ -2839,33 +3109,39 @@ Section McpProtocol.
               valid_vote_message (vote_message_voter vote) vote = true /\
               active_participating s st = true)
         then
+          let already_seen := vote_seen vote (mss_votes slot_state0) in
           let slot_state :=
-            if vote_seen vote (mss_votes slot_state0)
+            if already_seen
             then slot_state0
-            else record_vote vote slot_state0 in
+            else
+              record_vote vote
+                (record_valid_vote_chunks
+                   (bool_decide (now <= slot_deadline s))
+                   (vote_message_chunks vote) slot_state0) in
           (* A local deadline timer records this validator's own vote directly.
              If the own vote completes a quorum after all other votes already
              arrived, the next valid vote delivery may be a duplicate or a
              self-delivery.  Rechecking the fast quorum here matches the
              paper's "upon quorum" trigger, while [mss_fast_block_sent] keeps
              duplicate deliveries from amplifying traffic. *)
-          match try_fast_metablock s (mss_votes slot_state) with
-          | Some mb =>
-              if bool_decide
-                   (metablock_for_slot s mb = true /\
-                    valid_fast_metablock mb = true)
-              then
-                let '(slot_state', outs, sent) :=
-                  process_fast_metablock_and_due_mvba
-                    me now s mb slot_state in
-                (outs, put_slot_state s slot_state' st, sent)
-              else
+          continue_after_chunk_progress me s
+            (match try_fast_metablock s (mss_votes slot_state) with
+             | Some mb =>
+                 if bool_decide
+                      (metablock_for_slot s mb = true /\
+                       valid_fast_metablock mb = true)
+                 then
+                   let '(slot_state', outs, sent) :=
+                     process_fast_metablock_and_due_mvba
+                       me now s mb slot_state in
+                   (outs, put_slot_state s slot_state' st, sent)
+                 else
+                   let st' := put_slot_state s slot_state st in
+                   slot_phase_step me now s st'
+             | None =>
                 let st' := put_slot_state s slot_state st in
                 slot_phase_step me now s st'
-          | None =>
-              let st' := put_slot_state s slot_state st in
-              slot_phase_step me now s st'
-          end
+             end)
         else
           let st' :=
             buffer_message_for_slot
@@ -2922,7 +3198,7 @@ Section McpProtocol.
                 RetainedFastCommitCertificate
                   s entries cert in
               let '(outputs, st'', sent) :=
-                finalize_retained_certificate
+                process_retained_finalization_certificate
                   retained (remember_finalization_certificate retained st') in
               (speculative ++ outputs, st'', sent)
             else (speculative, st', [])
@@ -2950,7 +3226,7 @@ Section McpProtocol.
           let st' := remember_finalization_certificate retained st in
           (* Receiving is pure buffering until Conductor opens the slot. *)
           if active_participating s st
-          then finalize_retained_certificate retained st'
+          then process_retained_finalization_certificate retained st'
           else ([], st', [])
         else ([], st, [])
     | MMsgFallbackVote vote =>
@@ -3009,7 +3285,7 @@ Section McpProtocol.
                 let retained :=
                   RetainedFallbackCommitCertificate
                     s entries cert in
-                finalize_retained_certificate
+                process_retained_finalization_certificate
                   retained (remember_finalization_certificate retained st')
               else ([], st', [])
           | None => ([], st', [])
@@ -3037,7 +3313,7 @@ Section McpProtocol.
           let st' := remember_finalization_certificate retained st in
           (* Receiving is pure buffering until Conductor opens the slot. *)
           if active_participating s st
-          then finalize_retained_certificate retained st'
+          then process_retained_finalization_certificate retained st'
           else ([], st', [])
         else ([], st, [])
     | MMsgCommit _ _ _ => ([], st, [])
