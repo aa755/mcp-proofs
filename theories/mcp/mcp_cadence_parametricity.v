@@ -100,6 +100,31 @@ Section CadenceParametricity.
       (certB : ConcreteFastCommitCert SigB) : Prop :=
     Forall2 (@CommitVoteRecord_R Validator Root Share SigA SigB Sig_R) certA certB.
 
+  Inductive ConcreteRetainedFinalizationCertificate_R
+      {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop) :
+      @RetainedFinalizationCertificate
+        Validator Root Share SigA (ConcreteFastCommitCert SigA) ->
+      @RetainedFinalizationCertificate
+        Validator Root Share SigB (ConcreteFastCommitCert SigB) -> Prop :=
+  | ConcreteRetainedFastCommitCertificate_R
+      (s : SlotT) (entries : list EntryT)
+      (certA : ConcreteFastCommitCert SigA)
+      (certB : ConcreteFastCommitCert SigB) :
+      @ConcreteFastCommitCert_R SigA SigB Sig_R certA certB ->
+      ConcreteRetainedFinalizationCertificate_R
+        (RetainedFastCommitCertificate s entries certA)
+        (RetainedFastCommitCertificate s entries certB)
+  | ConcreteRetainedFallbackCommitCertificate_R
+      (s : SlotT) (entries : list EntryT)
+      (certA : list (@FallbackCommitVoteRecord Validator Root Share SigA))
+      (certB : list (@FallbackCommitVoteRecord Validator Root Share SigB)) :
+      Forall2
+        (@FallbackCommitVoteRecord_R
+          Validator Root Share SigA SigB Sig_R) certA certB ->
+      ConcreteRetainedFinalizationCertificate_R
+        (RetainedFallbackCommitCertificate s entries certA)
+        (RetainedFallbackCommitCertificate s entries certB).
+
   Inductive ConcreteMcpMessage_R
       {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop)
       : McpMessageT SigA -> McpMessageT SigB -> Prop :=
@@ -140,10 +165,12 @@ Section CadenceParametricity.
       ConcreteMcpMessage_R
         (MMsgFallbackCommitQC s entries certA)
         (MMsgFallbackCommitQC s entries certB)
-  | ConcreteMMsgCommit_R s mbA mbB cert :
-      @MetaBlock_R Validator Root SigA SigB Sig_R mbA mbB ->
+  | ConcreteMMsgShareRelease_R certA certB share mvba_witness :
+      @ConcreteRetainedFinalizationCertificate_R
+        SigA SigB Sig_R certA certB ->
       ConcreteMcpMessage_R
-        (MMsgCommit s mbA cert) (MMsgCommit s mbB cert)
+        (MMsgShareRelease certA share mvba_witness)
+        (MMsgShareRelease certB share mvba_witness)
   | ConcreteMMsgBufferedReplay_R original_src bufferedA bufferedB :
       @BufferedMcpMessage_R
         Validator Root Chunk MerkleProof Share SigA SigB Sig_R
