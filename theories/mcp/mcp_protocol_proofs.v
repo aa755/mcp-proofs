@@ -17041,6 +17041,49 @@ Section McpNetHandlerProofs.
           exact Hprocess_source. }
         intros slot_no Hcompleted; left; exact Hcompleted. }
       intros slot_no Hcompleted; left; exact Hcompleted. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_completed_slots_source
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (completed_slots_source st outputs recovery_st)
+            in Hprocess_source.
+          exact Hprocess_source. }
+        intros slot_no Hcompleted; left; exact Hcompleted. }
+      intros slot_no Hcompleted; left; exact Hcompleted. }
     intros slot_no Hcompleted; left; exact Hcompleted.
   Qed.
 
@@ -17629,6 +17672,49 @@ Section McpNetHandlerProofs.
                (RetainedFallbackCommitCertificate s entries cert)
                (remember_finalization_certificate
                   (RetainedFallbackCommitCertificate s entries cert) st)
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (opened_slots_source st [] recovery_st) in Hprocess_source.
+          apply opened_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros slot_no Hopened; left; exact Hopened. }
+      intros slot_no Hopened; left; exact Hopened. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_opened_slots_source_nil
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
                (st' := recovery_st) (outputs := outputs)
                (sent := recovery_sent) Hprocess) as Hprocess_source.
           change (opened_slots_source st [] recovery_st) in Hprocess_source.
@@ -18560,6 +18646,56 @@ Section McpNetHandlerProofs.
         intros slot_no Hcompleted.
         exact Hcompleted. }
       apply completed_slots_preserved_refl. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_completed_slots_preserved
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_preserved.
+          change (completed_slots_preserved st recovery_st)
+            in Hprocess_preserved.
+          exact Hprocess_preserved. }
+        change
+          (completed_slots_preserved st
+             (put_slot_state
+                (retained_finalization_slot retained)
+                (record_valid_vote_chunks valid_chunk_message false chunks
+                   (get_slot_state (retained_finalization_slot retained) st))
+                st)).
+        apply put_slot_state_completed_slots_preserved. }
+      apply completed_slots_preserved_refl. }
     apply completed_slots_preserved_refl.
   Qed.
 
@@ -19015,6 +19151,56 @@ Section McpNetHandlerProofs.
         intros slot_no Hopened.
         exact Hopened. }
       apply opened_slots_preserved_refl. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_opened_slots_preserved
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_preserved.
+          change (opened_slots_preserved st recovery_st)
+            in Hprocess_preserved.
+          exact Hprocess_preserved. }
+        change
+          (opened_slots_preserved st
+             (put_slot_state
+                (retained_finalization_slot retained)
+                (record_valid_vote_chunks valid_chunk_message false chunks
+                   (get_slot_state (retained_finalization_slot retained) st))
+                st)).
+        apply put_slot_state_opened_slots_preserved. }
+      apply opened_slots_preserved_refl. }
     apply opened_slots_preserved_refl.
   Qed.
 
@@ -19467,6 +19653,56 @@ Section McpNetHandlerProofs.
         unfold skipped_slots_preserved.
         intros slot_no Hskipped.
         exact Hskipped. }
+      apply skipped_slots_preserved_refl. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_skipped_slots_preserved
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_preserved.
+          change (skipped_slots_preserved st recovery_st)
+            in Hprocess_preserved.
+          exact Hprocess_preserved. }
+        change
+          (skipped_slots_preserved st
+             (put_slot_state
+                (retained_finalization_slot retained)
+                (record_valid_vote_chunks valid_chunk_message false chunks
+                   (get_slot_state (retained_finalization_slot retained) st))
+                st)).
+        apply put_slot_state_skipped_slots_preserved. }
       apply skipped_slots_preserved_refl. }
     apply skipped_slots_preserved_refl.
   Qed.
@@ -20058,6 +20294,50 @@ Section McpNetHandlerProofs.
           apply exact_opened_slots_source_weaken_outputs.
           exact Hprocess_source. }
         intros opened Hopened. left. exact Hopened. }
+      intros opened Hopened; left; exact Hopened. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_exact_opened_slots_source_nil
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (exact_opened_slots_source st [] recovery_st)
+            in Hprocess_source.
+          apply exact_opened_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros opened Hopened; left; exact Hopened. }
       intros opened Hopened; left; exact Hopened. }
     intros opened Hopened; left; exact Hopened.
   Qed.
@@ -20654,6 +20934,49 @@ Section McpNetHandlerProofs.
                (RetainedFallbackCommitCertificate s entries cert)
                (remember_finalization_certificate
                   (RetainedFallbackCommitCertificate s entries cert) st)
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (skipped_slots_source st [] recovery_st) in Hprocess_source.
+          apply skipped_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros slot_no Hskipped; left; exact Hskipped. }
+      intros slot_no Hskipped; left; exact Hskipped. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_skipped_slots_source_nil
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))
                (st' := recovery_st) (outputs := outputs)
                (sent := recovery_sent) Hprocess) as Hprocess_source.
           change (skipped_slots_source st [] recovery_st) in Hprocess_source.
