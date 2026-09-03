@@ -958,6 +958,9 @@ Section McpProtocol.
       (fallback_commit_slot : SlotT)
       (fallback_commit_entries : list Entry)
       (fallback_commit_certificate : list FallbackCommitVoteRecord)
+  | MMsgRecoveryBundle
+      (recovery_certificate : RetainedFinalizationCertificate)
+      (recovery_chunks : list ChunkMessage)
   | MMsgCommit
       (commit_slot : SlotT)
       (commit_block : MetaBlock)
@@ -1007,6 +1010,7 @@ Section McpProtocol.
     | MMsgFallbackVote vote => fallback_vote_slot vote
     | MMsgFallbackCommitVote vote => fallback_commit_vote_slot vote
     | MMsgFallbackCommitQC s _ _ => s
+    | MMsgRecoveryBundle cert _ => retained_finalization_slot cert
     | MMsgCommit s _ _ => s
     | MMsgBufferedReplay _ buffered => buffered_mcp_message_slot buffered
     end.
@@ -1670,6 +1674,28 @@ Section McpProtocol.
       entries.
 
   (**
+    A recovery bundle is the transferable commit proof together with the
+    validated DA symbols that made recovery possible at its sender.  The
+    receiver checks every symbol and checks that the bundle itself reaches the
+    erasure-code threshold before adding the symbols to its local DA store.
+    This prevents a compact commit certificate from being treated as if it
+    magically contained proposal data that may have been lost before GST.
+  *)
+  Definition recovery_bundle_valid
+      (cert : RetainedFinalizationCertificate)
+      (chunks : list ChunkMessage) : bool :=
+    let s := retained_finalization_slot cert in
+    retained_finalization_certificate_valid cert &&
+    List.forallb valid_chunk_message chunks &&
+    List.forallb
+      (fun chunk =>
+         bool_decide
+           (chunk_header_slot (chunk_message_header chunk) = s))
+      chunks &&
+    entries_chunk_quorums_reached
+      (retained_finalization_entries cert) chunks.
+
+  (**
     Local precondition for the paper's blocking [recoverProposals] operation.
     Certificate validity supplies a quorum of verified slot-key shares in the
     public concrete instantiation, while [entries_chunk_quorums_reached]
@@ -1839,6 +1865,12 @@ Section McpProtocol.
     emit_finalization_outputs
       s (recover_proposals s (metablock_entries mb)) st.
 
+  Definition retained_finalization_recovery_message
+      (cert : RetainedFinalizationCertificate)
+      (st : McpLocalState) : McpMessage :=
+    let s := retained_finalization_slot cert in
+    MMsgRecoveryBundle cert (mss_chunks (get_slot_state s st)).
+
   Definition finalize_retained_certificate
       (cert : RetainedFinalizationCertificate)
       (st : McpLocalState)
@@ -1850,7 +1882,7 @@ Section McpProtocol.
         s (recover_proposals s (retained_finalization_entries cert)) st in
     (outputs,
      update_slot_state s mark_slot_finalized st',
-     broadcast (retained_finalization_message cert)).
+     broadcast (retained_finalization_recovery_message cert st)).
 
   (**
     Process a valid commitment proof without pretending that DA recovery is
@@ -3318,6 +3350,22 @@ Section McpProtocol.
           then process_retained_finalization_certificate retained st'
           else ([], st', [])
         else ([], st, [])
+    | MMsgRecoveryBundle retained chunks =>
+        let s := retained_finalization_slot retained in
+        if bool_decide
+             (recovery_bundle_valid retained chunks = true /\
+              slot_finalized s st = false /\
+              slot_skipped s st = false)
+        then
+          let slot_state :=
+            record_valid_vote_chunks false chunks (get_slot_state s st) in
+          let st' :=
+            remember_finalization_certificate retained
+              (put_slot_state s slot_state st) in
+          if active_participating s st
+          then process_retained_finalization_certificate retained st'
+          else ([], st', [])
+        else ([], st, [])
     | MMsgCommit _ _ _ => ([], st, [])
     | MMsgBufferedReplay _ _ => ([], st, [])
     end.
@@ -3381,6 +3429,11 @@ Section McpProtocol.
           erm_src := src;
           erm_message := MMsgFallbackCommitQC s entries cert;
         |}
+    | MMsgRecoveryBundle retained chunks =>
+        {|
+          erm_src := src;
+          erm_message := MMsgRecoveryBundle retained chunks;
+        |}
     | MMsgCommit s mb cert =>
         {|
           erm_src := src;
@@ -3401,6 +3454,7 @@ Section McpProtocol.
       | vote
       | vote
       | s entries cert
+      | retained chunks
       | s mb cert
       | original_src buffered];
       simpl; try exact I.
