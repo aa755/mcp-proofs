@@ -59915,6 +59915,17 @@ Section McpLivenessProofs.
       destruct (active_participating s st) eqn:Hactive;
         simpl in Hhandler.
       {
+        unfold process_retained_finalization_certificate in Hhandler.
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate
+             retained st_with_certificate) eqn:Hrecovery_ready.
+        2: {
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          simpl in Hcompleted.
+          contradiction.
+        }
         pose proof
           (mcp_liveness_finalize_retained_certificate_completed_slot
              completed_slot Hhandler Hcompleted) as Hslot.
@@ -60044,6 +60055,17 @@ Section McpLivenessProofs.
       destruct (active_participating s st) eqn:Hactive;
         simpl in Hhandler.
       {
+        unfold process_retained_finalization_certificate in Hhandler.
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate
+             retained st_with_certificate) eqn:Hrecovery_ready.
+        2: {
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          simpl in Hcompleted.
+          contradiction.
+        }
         pose proof
           (mcp_liveness_finalize_retained_certificate_completed_slot
              completed_slot Hhandler Hcompleted) as Hslot.
@@ -60189,50 +60211,45 @@ Section McpLivenessProofs.
           eqn:Hcert_valid;
           simpl in Hhandler.
         {
-          set (fallback_mb :=
-            @mkMetaBlock Validator Root Sig
-              (fallback_commit_vote_slot vote)
-              (List.map
-                 (fun entry =>
-                   (entry_proposer entry,
-                    EvidenceFallbackQC entry (@nil SignedEntry)))
-                 (fallback_commit_vote_entries vote))
-              (Some [])).
-          assert
-            (Hfallback_entries :
-              metablock_entries fallback_mb =
-              fallback_commit_vote_entries vote).
-          {
-            subst fallback_mb.
-            apply mcp_metablock_entries_of_fallback_commit_entries.
-          }
+          set
+            (retained :=
+               @RetainedFallbackCommitCertificate
+                 Validator Root Share Sig FastCommitCert
+                 (fallback_commit_vote_slot vote)
+                 (fallback_commit_vote_entries vote) commit_cert).
+          set
+            (certificate_state :=
+               remember_finalization_certificate retained st_before_commit).
+          fold retained certificate_state in Hhandler.
+          unfold process_retained_finalization_certificate in Hhandler.
           destruct
-            (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-               recover_proposals
-               (fallback_commit_vote_slot vote) fallback_mb st_before_commit)
-            as [outs_commit st_commit] eqn:Hemit.
-          inversion Hhandler; subst; clear Hhandler.
-          unfold emit_commit_outputs in Hemit.
-          inversion Hemit; subst; clear Hemit.
-          simpl in Hcompleted.
-          destruct Hcompleted as
-            [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate
+               retained certificate_state) eqn:Hrecovery_ready.
+          2: {
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            simpl in Hcompleted.
+            contradiction.
+          }
+          pose proof
+            (mcp_liveness_finalize_retained_certificate_completed_slot
+               completed_slot Hhandler Hcompleted) as Hslot.
+          subst retained.
+          simpl in Hslot.
+          subst completed_slot.
+          eapply
+            (@mcp_finalize_retained_certificate_resolved_log_contains_retained_vector
+               target_slot pv
+               (RetainedFallbackCommitCertificate
+                  (fallback_commit_vote_slot vote)
+                  (fallback_commit_vote_entries vote) commit_cert)
+               certificate_state st' outs sent).
           {
-            discriminate.
+            exact Hhandler.
           }
           {
-            discriminate.
-          }
-          inversion Hcompleted; subst completed_slot; clear Hcompleted.
-          eapply mcp_emit_commit_outputs_resolved_log_contains_retained_vector.
-          {
-            unfold emit_commit_outputs.
-            rewrite Hfallback_entries.
-            reflexivity.
-          }
-          {
-            subst fallback_mb.
+            simpl.
             apply Hrecover_slot.
           }
           {
@@ -60242,28 +60259,28 @@ Section McpLivenessProofs.
             reflexivity.
           }
           {
-            subst st_before_commit.
+            subst certificate_state st_before_commit.
             simpl.
             exact Hfound.
           }
           {
-            subst st_before_commit.
+            subst certificate_state st_before_commit.
             simpl.
             exact Hnext.
           }
           {
-            subst st_before_commit.
+            subst certificate_state st_before_commit.
             simpl.
             exact Hcompleted_target.
           }
           {
-            subst st_before_commit.
+            subst certificate_state st_before_commit.
             simpl.
             exact Hnot_skipped.
           }
           {
             intros lower_slot Hlower_ge Hlower_lt.
-            subst st_before_commit.
+            subst certificate_state st_before_commit.
             simpl in *.
             apply Hprefix; assumption.
           }
