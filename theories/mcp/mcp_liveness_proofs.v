@@ -63431,23 +63431,34 @@ Section McpLivenessProofs.
             eqn:Hvalid.
           {
             destruct
-              (@finalize_retained_certificate
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _
-                 validators recover_proposals retained opened_state)
-              as [[cert_outputs cert_state] cert_sent]
-              eqn:Hfinalize.
-            inversion Hhandler; subst; clear Hhandler.
-            left.
-            pose proof
-              (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
-                 target retained opened_state st'
-                 cert_outputs sent Hfinalize Hinvoked)
-              as Hopened_invoked.
-            subst opened_state.
-            rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state
-              in Hopened_invoked.
-            exact Hopened_invoked.
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained opened_state) eqn:Hready.
+            {
+              destruct
+                (mcp_liveness_prefixed_finalize_result
+                   (prefix := [MOutputOpened opened]) Hhandler)
+                as [cert_outputs Hfinalize].
+              left.
+              pose proof
+                (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
+                   target retained opened_state st'
+                   cert_outputs sent Hfinalize Hinvoked)
+                as Hopened_invoked.
+              subst opened_state.
+              rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state
+                in Hopened_invoked.
+              exact Hopened_invoked.
+            }
+            {
+              inversion Hhandler; subst; clear Hhandler.
+              left.
+              subst opened_state.
+              rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state
+                in Hinvoked.
+              exact Hinvoked.
+            }
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -63821,20 +63832,29 @@ Section McpLivenessProofs.
             eqn:Hvalid.
           {
             destruct
-              (@finalize_retained_certificate
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _
-                 validators recover_proposals retained opened_state)
-              as [[cert_outputs cert_state] cert_sent]
-              eqn:Hfinalize.
-            inversion Hhandler; subst; clear Hhandler.
-            apply
-              (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
-                 target retained opened_state st'
-                 cert_outputs sent Hfinalize).
-            subst opened_state.
-            rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
-            exact Hinvoked.
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained opened_state) eqn:Hready.
+            {
+              destruct
+                (mcp_liveness_prefixed_finalize_result
+                   (prefix := [MOutputOpened opened]) Hhandler)
+                as [cert_outputs Hfinalize].
+              apply
+                (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
+                   target retained opened_state st'
+                   cert_outputs sent Hfinalize).
+              subst opened_state.
+              rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+              exact Hinvoked.
+            }
+            {
+              inversion Hhandler; subst; clear Hhandler.
+              subst opened_state.
+              rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+              exact Hinvoked.
+            }
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -63932,31 +63952,44 @@ Section McpLivenessProofs.
             eqn:Hvalid.
           {
             destruct
-              (@finalize_retained_certificate
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _
-                 validators recover_proposals retained opened_state)
-              as [[cert_outputs cert_state] cert_sent]
-              eqn:Hfinalize.
-            inversion Hhandler; subst; clear Hhandler.
-            unfold finalize_retained_certificate in Hfinalize.
-            destruct
-              (@emit_finalization_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert
-                 (retained_finalization_slot retained)
-                 (recover_proposals
-                    (retained_finalization_slot retained)
-                    (retained_finalization_entries retained))
-                 opened_state)
-              as [finalization_outputs finalization_state]
-              eqn:Hfinalization.
-            inversion Hfinalize; subst; clear Hfinalize.
-            unfold emit_finalization_outputs in Hfinalization.
-            inversion Hfinalization; subst; clear Hfinalization.
-            simpl in Hin.
-            destruct Hin as [Heq | [Heq | [Heq | [Heq | []]]]];
-              inversion Heq.
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained opened_state) eqn:Hready.
+            {
+              destruct
+                (@finalize_retained_certificate
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert _
+                   validators recover_proposals retained opened_state)
+                as [[cert_outputs cert_state] cert_sent]
+                eqn:Hfinalize.
+              inversion Hhandler; subst; clear Hhandler.
+              unfold finalize_retained_certificate in Hfinalize.
+              destruct
+                (@emit_finalization_outputs
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert
+                   (retained_finalization_slot retained)
+                   (recover_proposals
+                      (retained_finalization_slot retained)
+                      (retained_finalization_entries retained))
+                   opened_state)
+                as [finalization_outputs finalization_state]
+                eqn:Hfinalization.
+              inversion Hfinalize; subst; clear Hfinalize.
+              unfold emit_finalization_outputs in Hfinalization.
+              inversion Hfinalization; subst; clear Hfinalization.
+              simpl in Hin.
+              destruct Hin as [Heq | [Heq | [Heq | [Heq | []]]]];
+                inversion Heq.
+            }
+            {
+              inversion Hhandler; subst; clear Hhandler.
+              simpl in Hin.
+              destruct Hin as [Heq | [Heq | []]];
+                inversion Heq.
+            }
           }
           {
             inversion Hhandler; subst; clear Hhandler.
