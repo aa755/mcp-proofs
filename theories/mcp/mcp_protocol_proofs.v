@@ -19067,6 +19067,146 @@ Section McpNetHandlerProofs.
     apply skipped_slots_preserved_refl.
   Qed.
 
+  Lemma emit_finalization_outputs_exact_opened_slots_source_nil
+      (s : SlotT) (pv : ProposalVectorT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT) :
+    @emit_finalization_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+      s pv st = (outputs, st') ->
+    exact_opened_slots_source st [] st'.
+  Proof.
+    unfold emit_finalization_outputs, exact_opened_slots_source.
+    intros Hhandler opened Hopened.
+    inversion Hhandler; subst; clear Hhandler.
+    left. exact Hopened.
+  Qed.
+
+  Lemma finalize_retained_certificate_exact_opened_slots_source_nil
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT) (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ validators recover_proposals cert st = (outputs, st', sent) ->
+    exact_opened_slots_source st [] st'.
+  Proof.
+    unfold finalize_retained_certificate.
+    destruct
+      (emit_finalization_outputs
+         (retained_finalization_slot cert)
+         (recover_proposals
+            (retained_finalization_slot cert)
+            (retained_finalization_entries cert)) st)
+      as [outputs0 st0] eqn:Hemit.
+    simpl. intros Hhandler. inversion Hhandler; subst; clear Hhandler.
+    eapply exact_opened_slots_source_trans_nil_left.
+    { eapply emit_finalization_outputs_exact_opened_slots_source_nil; eauto. }
+    unfold update_slot_state.
+    apply put_slot_state_exact_opened_slots_source.
+  Qed.
+
+  Lemma process_retained_finalization_certificate_exact_opened_slots_source_nil
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT) (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @process_retained_finalization_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      cert st = (outputs, st', sent) ->
+    exact_opened_slots_source st [] st'.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries valid_commit_vote
+         valid_fast_commit_certificate cert st).
+    { eapply finalize_retained_certificate_exact_opened_slots_source_nil. }
+    intros Hhandler. inversion Hhandler; subst.
+    intros opened Hopened. left. exact Hopened.
+  Qed.
+
+  Lemma retry_retained_finalization_exact_opened_slots_source_nil
+      (s : SlotT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @retry_retained_finalization
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      s st = (outputs, st', sent) ->
+    exact_opened_slots_source st [] st'.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hhandler. inversion Hhandler; subst.
+      intros opened Hopened. left. exact Hopened. }
+    destruct (slot_skipped s st); simpl.
+    { intros Hhandler. inversion Hhandler; subst.
+      intros opened Hopened. left. exact Hopened. }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [cert|]; simpl.
+    { destruct
+        (retained_finalization_recovery_ready
+           validators sign_fallback_entry sign_commit_entries valid_commit_vote
+           valid_fast_commit_certificate cert st).
+      { eapply finalize_retained_certificate_exact_opened_slots_source_nil. }
+      intros Hhandler. inversion Hhandler; subst.
+      intros opened Hopened. left. exact Hopened. }
+    intros Hhandler. inversion Hhandler; subst.
+    intros opened Hopened. left. exact Hopened.
+  Qed.
+
+  Lemma continue_after_chunk_progress_exact_opened_slots_source
+      (initial : McpLocalStateT) (me : Validator) (s : SlotT)
+      (outputs : list McpOutputT) (st : McpLocalStateT)
+      (sent : list (Validator * McpMessageT)) :
+    exact_opened_slots_source initial outputs st ->
+    let '(outputs', st', _) :=
+      @continue_after_chunk_progress
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+        _ _ _ validators decrypt_share recover_proposals sign_fallback_entry
+        sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+        me s (outputs, st, sent) in
+    exact_opened_slots_source initial outputs' st'.
+  Proof.
+    intros Hbase.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s st))
+      as [slot_state fallback_sent].
+    set (st1 := put_slot_state s slot_state st).
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate s st1)
+      as [[recovery_outputs recovery_st] recovery_sent] eqn:Hretry.
+    simpl.
+    pose proof
+      (retry_retained_finalization_exact_opened_slots_source_nil
+         s st1 (st' := recovery_st)
+         (outputs := recovery_outputs) (sent := recovery_sent) Hretry)
+      as Hrecovery.
+    unfold exact_opened_slots_source in *.
+    intros opened Hopened.
+    destruct (Hrecovery opened Hopened) as [Hbefore_retry | Hnone].
+    2: { simpl in Hnone. contradiction. }
+    subst st1.
+    pose proof
+      (put_slot_state_exact_opened_slots_source
+         s slot_state st opened Hbefore_retry)
+      as [Hbefore_put | Hnone].
+    2: { simpl in Hnone. contradiction. }
+    destruct (Hbase opened Hbefore_put) as [Hinitial | Hbase_out].
+    { left. exact Hinitial. }
+    right. apply in_or_app. left. exact Hbase_out.
+  Qed.
+
   Lemma honest_net_handler_exact_opened_slots_source
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st : McpLocalStateT) :
@@ -19107,6 +19247,22 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
+          apply
+            (continue_after_chunk_progress_exact_opened_slots_source
+               (initial := st) me
+               (chunk_header_slot (chunk_message_header chunk)) []
+               (outputs := [])
+               (st := put_slot_state
+                  (chunk_header_slot (chunk_message_header chunk))
+                  (record_chunk
+                     (bool_decide
+                        (now <=
+                         slot_deadline
+                           (chunk_header_slot (chunk_message_header chunk))))
+                     chunk
+                     (get_slot_state
+                        (chunk_header_slot (chunk_message_header chunk)) st))
+                  st)).
           apply put_slot_state_exact_opened_slots_source.
         }
         intros opened Hopened; left; exact Hopened.
@@ -19126,7 +19282,11 @@ Section McpNetHandlerProofs.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
           then slot_state0
-          else record_vote vote slot_state0).
+          else
+            record_vote vote
+              (record_valid_vote_chunks valid_chunk_message
+                 (bool_decide (now <= slot_deadline (vote_message_slot vote)))
+                 (vote_message_chunks vote) slot_state0)).
         destruct (try_fast_metablock
                     (vote_message_slot vote) (mss_votes slot_state))
           as [mb|] eqn:Hfast;
@@ -19146,6 +19306,12 @@ Section McpNetHandlerProofs.
                  (vote_message_slot vote) mb slot_state)
               as [[slot_state' outs] sent].
             simpl.
+            apply
+              (continue_after_chunk_progress_exact_opened_slots_source
+                 (initial := st) me (vote_message_slot vote) sent
+                 (outputs := outs)
+                 (st := put_slot_state
+                    (vote_message_slot vote) slot_state' st)).
             apply exact_opened_slots_source_weaken_outputs.
             apply put_slot_state_exact_opened_slots_source.
           }
@@ -19172,10 +19338,12 @@ Section McpNetHandlerProofs.
                (put_slot_state (vote_message_slot vote) slot_state st))
             as [[outs_phase st_phase] sent_phase] eqn:Hphase.
           simpl in Hphase_source |- *.
+          apply
+            (continue_after_chunk_progress_exact_opened_slots_source
+               (initial := st) me (vote_message_slot vote) sent_phase
+               (outputs := outs_phase) (st := st_phase)).
           eapply exact_opened_slots_source_trans_nil_left.
-          {
-            apply put_slot_state_exact_opened_slots_source.
-          }
+          { apply put_slot_state_exact_opened_slots_source. }
           exact Hphase_source.
         }
         pose proof
@@ -19201,10 +19369,12 @@ Section McpNetHandlerProofs.
              (put_slot_state (vote_message_slot vote) slot_state st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_source |- *.
+        apply
+          (continue_after_chunk_progress_exact_opened_slots_source
+             (initial := st) me (vote_message_slot vote) sent_phase
+             (outputs := outs_phase) (st := st_phase)).
         eapply exact_opened_slots_source_trans_nil_left.
-        {
-          apply put_slot_state_exact_opened_slots_source.
-        }
+        { apply put_slot_state_exact_opened_slots_source. }
         exact Hphase_source.
       }
       intros opened Hopened; left; exact Hopened.
@@ -19257,10 +19427,43 @@ Section McpNetHandlerProofs.
                   commit_cert = true)) eqn:Hcert_valid;
             simpl.
           {
-            unfold exact_opened_slots_source.
-            intros opened Hopened.
-            left.
-            exact Hopened.
+            destruct
+              (process_retained_finalization_certificate
+                 validators recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate
+                 (RetainedFastCommitCertificate
+                    (commit_vote_slot vote)
+                    (commit_vote_entries vote) commit_cert)
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote) commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
+              as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+            simpl.
+            pose proof
+              (process_retained_finalization_certificate_exact_opened_slots_source_nil
+                 (RetainedFastCommitCertificate
+                    (commit_vote_slot vote)
+                    (commit_vote_entries vote) commit_cert)
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote) commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st))
+                 (st' := recovery_st) (outputs := outputs)
+                 (sent := recovery_sent) Hprocess) as Hprocess_source.
+            change
+              (exact_opened_slots_source
+                 (put_slot_state (commit_vote_slot vote) slot_state st)
+                 [] recovery_st) in Hprocess_source.
+            eapply exact_opened_slots_source_trans_nil_left.
+            { apply put_slot_state_exact_opened_slots_source. }
+            apply exact_opened_slots_source_weaken_outputs.
+            exact Hprocess_source.
           }
           intros opened Hopened; left; exact Hopened.
         }
@@ -19276,11 +19479,29 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
           simpl.
       {
-        destruct (active_participating s st); simpl;
-          unfold exact_opened_slots_source;
-          intros opened Hopened;
-          left;
-          exact Hopened.
+        destruct (active_participating s st) eqn:Hactive; simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate
+               (RetainedFastCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_exact_opened_slots_source_nil
+               (RetainedFastCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st)
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (exact_opened_slots_source st [] recovery_st)
+            in Hprocess_source.
+          apply exact_opened_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros opened Hopened. left. exact Hopened.
       }
       intros opened Hopened; left; exact Hopened.
     }
@@ -19356,21 +19577,43 @@ Section McpNetHandlerProofs.
                (fallback_commit_vote_entries vote) fallback_cert);
             simpl.
           { destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals (fallback_commit_vote_slot vote)
-                 (mkMetaBlock
+              (process_retained_finalization_certificate
+                 validators recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate
+                 (RetainedFallbackCommitCertificate
                     (fallback_commit_vote_slot vote)
-                    (List.map
-                       (fun entry =>
-                          (entry_proposer entry, EvidenceFallbackQC entry []))
-                       (fallback_commit_vote_entries vote))
-                    (Some []))
+                    (fallback_commit_vote_entries vote) fallback_cert)
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote) fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
+              as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+            simpl.
+            pose proof
+              (process_retained_finalization_certificate_exact_opened_slots_source_nil
+                 (RetainedFallbackCommitCertificate
+                    (fallback_commit_vote_slot vote)
+                    (fallback_commit_vote_entries vote) fallback_cert)
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote) fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st))
+                 (st' := recovery_st) (outputs := outputs)
+                 (sent := recovery_sent) Hprocess) as Hprocess_source.
+            change
+              (exact_opened_slots_source
                  (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
-              as [outs_commit st_commit].
-            unfold exact_opened_slots_source.
-            intros opened Hopened. left. exact Hopened. }
+                    (fallback_commit_vote_slot vote) slot_state st)
+                 [] recovery_st) in Hprocess_source.
+            eapply exact_opened_slots_source_trans_nil_left.
+            { apply put_slot_state_exact_opened_slots_source. }
+            apply exact_opened_slots_source_weaken_outputs.
+            exact Hprocess_source. }
           apply put_slot_state_exact_opened_slots_source. }
         apply put_slot_state_exact_opened_slots_source. }
       intros opened Hopened; left; exact Hopened. }
@@ -19382,13 +19625,173 @@ Section McpNetHandlerProofs.
             slot_finalized s st = false /\
             slot_skipped s st = false));
           simpl.
-      { destruct (active_participating s st); simpl;
-          unfold exact_opened_slots_source;
-          intros opened Hopened;
-          left;
-          exact Hopened. }
+      { destruct (active_participating s st) eqn:Hactive; simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate
+               (RetainedFallbackCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_exact_opened_slots_source_nil
+               (RetainedFallbackCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st)
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (exact_opened_slots_source st [] recovery_st)
+            in Hprocess_source.
+          apply exact_opened_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros opened Hopened. left. exact Hopened. }
       intros opened Hopened; left; exact Hopened. }
     intros opened Hopened; left; exact Hopened.
+  Qed.
+
+  Lemma emit_finalization_outputs_skipped_slots_source_nil
+      (s : SlotT) (pv : ProposalVectorT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT) :
+    @emit_finalization_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+      s pv st = (outputs, st') ->
+    skipped_slots_source st [] st'.
+  Proof.
+    unfold emit_finalization_outputs, skipped_slots_source.
+    intros Hhandler slot_no Hskipped.
+    inversion Hhandler; subst; clear Hhandler.
+    left. exact Hskipped.
+  Qed.
+
+  Lemma finalize_retained_certificate_skipped_slots_source_nil
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT) (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ validators recover_proposals cert st = (outputs, st', sent) ->
+    skipped_slots_source st [] st'.
+  Proof.
+    unfold finalize_retained_certificate.
+    destruct
+      (emit_finalization_outputs
+         (retained_finalization_slot cert)
+         (recover_proposals
+            (retained_finalization_slot cert)
+            (retained_finalization_entries cert)) st)
+      as [outputs0 st0] eqn:Hemit.
+    simpl. intros Hhandler. inversion Hhandler; subst; clear Hhandler.
+    eapply skipped_slots_source_nil_update_after.
+    eapply emit_finalization_outputs_skipped_slots_source_nil; eauto.
+  Qed.
+
+  Lemma process_retained_finalization_certificate_skipped_slots_source_nil
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT) (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @process_retained_finalization_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      cert st = (outputs, st', sent) ->
+    skipped_slots_source st [] st'.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries valid_commit_vote
+         valid_fast_commit_certificate cert st).
+    { eapply finalize_retained_certificate_skipped_slots_source_nil. }
+    intros Hhandler. inversion Hhandler; subst.
+    intros slot_no Hskipped. left. exact Hskipped.
+  Qed.
+
+  Lemma retry_retained_finalization_skipped_slots_source_nil
+      (s : SlotT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @retry_retained_finalization
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      s st = (outputs, st', sent) ->
+    skipped_slots_source st [] st'.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hhandler. inversion Hhandler; subst.
+      intros slot_no Hskipped. left. exact Hskipped. }
+    destruct (slot_skipped s st); simpl.
+    { intros Hhandler. inversion Hhandler; subst.
+      intros slot_no Hskipped. left. exact Hskipped. }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [cert|]; simpl.
+    { destruct
+        (retained_finalization_recovery_ready
+           validators sign_fallback_entry sign_commit_entries valid_commit_vote
+           valid_fast_commit_certificate cert st).
+      { eapply finalize_retained_certificate_skipped_slots_source_nil. }
+      intros Hhandler. inversion Hhandler; subst.
+      intros slot_no Hskipped. left. exact Hskipped. }
+    intros Hhandler. inversion Hhandler; subst.
+    intros slot_no Hskipped. left. exact Hskipped.
+  Qed.
+
+  Lemma continue_after_chunk_progress_skipped_slots_source
+      (initial : McpLocalStateT) (me : Validator) (s : SlotT)
+      (outputs : list McpOutputT) (st : McpLocalStateT)
+      (sent : list (Validator * McpMessageT)) :
+    skipped_slots_source initial outputs st ->
+    let '(outputs', st', _) :=
+      @continue_after_chunk_progress
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+        _ _ _ validators decrypt_share recover_proposals sign_fallback_entry
+        sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+        me s (outputs, st, sent) in
+    skipped_slots_source initial outputs' st'.
+  Proof.
+    intros Hbase.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s st))
+      as [slot_state fallback_sent].
+    set (st1 := put_slot_state s slot_state st).
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate s st1)
+      as [[recovery_outputs recovery_st] recovery_sent] eqn:Hretry.
+    simpl.
+    pose proof
+      (retry_retained_finalization_skipped_slots_source_nil
+         s st1 (st' := recovery_st)
+         (outputs := recovery_outputs) (sent := recovery_sent) Hretry)
+      as Hrecovery.
+    unfold skipped_slots_source in *.
+    intros slot_no Hskipped.
+    destruct (Hrecovery slot_no Hskipped)
+      as [Hbefore_retry | [opened [_ [_ [_ Hnone]]]]].
+    2: { simpl in Hnone. contradiction. }
+    subst st1.
+    pose proof
+      (put_slot_state_skipped_slots_source
+         s slot_state st slot_no Hbefore_retry)
+      as [Hbefore_put | [opened [_ [_ [_ Hnone]]]]].
+    2: { simpl in Hnone. contradiction. }
+    destruct (Hbase slot_no Hbefore_put) as [Hinitial | Hbase_out].
+    { left. exact Hinitial. }
+    right.
+    destruct Hbase_out as [opened [Hlt [Hnot_open [Hnot_completed Hin]]]].
+    exists opened. repeat split; try assumption.
+    apply in_or_app. left. exact Hin.
   Qed.
 
   Lemma honest_net_handler_skipped_slots_source
@@ -19431,6 +19834,22 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
+          apply
+            (continue_after_chunk_progress_skipped_slots_source
+               (initial := st) me
+               (chunk_header_slot (chunk_message_header chunk)) []
+               (outputs := [])
+               (st := put_slot_state
+                  (chunk_header_slot (chunk_message_header chunk))
+                  (record_chunk
+                     (bool_decide
+                        (now <=
+                         slot_deadline
+                           (chunk_header_slot (chunk_message_header chunk))))
+                     chunk
+                     (get_slot_state
+                        (chunk_header_slot (chunk_message_header chunk)) st))
+                  st)).
           apply put_slot_state_skipped_slots_source.
         }
         intros slot_no Hskipped; left; exact Hskipped.
@@ -19450,7 +19869,11 @@ Section McpNetHandlerProofs.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
           then slot_state0
-          else record_vote vote slot_state0).
+          else
+            record_vote vote
+              (record_valid_vote_chunks valid_chunk_message
+                 (bool_decide (now <= slot_deadline (vote_message_slot vote)))
+                 (vote_message_chunks vote) slot_state0)).
         destruct (try_fast_metablock
                     (vote_message_slot vote) (mss_votes slot_state))
           as [mb|] eqn:Hfast;
@@ -19470,6 +19893,12 @@ Section McpNetHandlerProofs.
                  (vote_message_slot vote) mb slot_state)
               as [[slot_state' outs] sent].
             simpl.
+            apply
+              (continue_after_chunk_progress_skipped_slots_source
+                 (initial := st) me (vote_message_slot vote) sent
+                 (outputs := outs)
+                 (st := put_slot_state
+                    (vote_message_slot vote) slot_state' st)).
             apply skipped_slots_source_weaken_outputs.
             apply put_slot_state_skipped_slots_source.
           }
@@ -19496,11 +19925,13 @@ Section McpNetHandlerProofs.
                (put_slot_state (vote_message_slot vote) slot_state st))
             as [[outs_phase st_phase] sent_phase] eqn:Hphase.
           simpl in Hphase_source |- *.
+          apply
+            (continue_after_chunk_progress_skipped_slots_source
+               (initial := st) me (vote_message_slot vote) sent_phase
+               (outputs := outs_phase) (st := st_phase)).
           apply skipped_slots_source_weaken_outputs.
           eapply skipped_slots_source_nil_chain.
-          {
-            apply put_slot_state_skipped_slots_source.
-          }
+          { apply put_slot_state_skipped_slots_source. }
           exact Hphase_source.
         }
         pose proof
@@ -19526,11 +19957,13 @@ Section McpNetHandlerProofs.
              (put_slot_state (vote_message_slot vote) slot_state st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_source |- *.
+        apply
+          (continue_after_chunk_progress_skipped_slots_source
+             (initial := st) me (vote_message_slot vote) sent_phase
+             (outputs := outs_phase) (st := st_phase)).
         apply skipped_slots_source_weaken_outputs.
         eapply skipped_slots_source_nil_chain.
-        {
-          apply put_slot_state_skipped_slots_source.
-        }
+        { apply put_slot_state_skipped_slots_source. }
         exact Hphase_source.
       }
       intros slot_no Hskipped; left; exact Hskipped.
@@ -19584,26 +20017,39 @@ Section McpNetHandlerProofs.
             simpl.
           {
             destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (commit_vote_slot vote)
-                 (mkMetaBlock
+              (process_retained_finalization_certificate
+                 validators recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate
+                 (RetainedFastCommitCertificate
                     (commit_vote_slot vote)
-                    (List.map
-                       (fun entry =>
-                         (entry_proposer entry, EvidenceFastQC entry []))
-                       (commit_vote_entries vote))
-                    None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
-              as [outs_commit st_commit] eqn:Hemit.
+                    (commit_vote_entries vote) commit_cert)
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote) commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
+              as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
             simpl.
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
+            pose proof
+              (process_retained_finalization_certificate_skipped_slots_source_nil
+                 (RetainedFastCommitCertificate
+                    (commit_vote_slot vote)
+                    (commit_vote_entries vote) commit_cert)
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote) commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st))
+                 (st' := recovery_st) (outputs := outputs)
+                 (sent := recovery_sent) Hprocess) as Hprocess_source.
+            change
+              (skipped_slots_source
+                 (put_slot_state (commit_vote_slot vote) slot_state st)
+                 [] recovery_st) in Hprocess_source.
             apply skipped_slots_source_weaken_outputs.
-            eapply (skipped_slots_source_nil_update_after
-                      (commit_vote_slot vote) mark_slot_finalized).
             eapply skipped_slots_source_nil_chain
               with
                 (mid :=
@@ -19614,9 +20060,7 @@ Section McpNetHandlerProofs.
                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
                    (commit_vote_slot vote) slot_state st).
             }
-            intros slot_no Hskipped.
-            left.
-            exact Hskipped.
+            exact Hprocess_source.
           }
           intros slot_no Hskipped; left; exact Hskipped.
         }
@@ -19632,8 +20076,28 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
           simpl.
       {
-        destruct (active_participating s st); simpl;
-          intros slot_no Hskipped; left; exact Hskipped.
+        destruct (active_participating s st) eqn:Hactive; simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate
+               (RetainedFastCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_skipped_slots_source_nil
+               (RetainedFastCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st)
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (skipped_slots_source st [] recovery_st) in Hprocess_source.
+          apply skipped_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros slot_no Hskipped; left; exact Hskipped.
       }
       intros slot_no Hskipped; left; exact Hskipped.
     }
@@ -19710,21 +20174,43 @@ Section McpNetHandlerProofs.
                (fallback_commit_vote_entries vote) fallback_cert);
             simpl.
           { destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals (fallback_commit_vote_slot vote)
-                 (mkMetaBlock
+              (process_retained_finalization_certificate
+                 validators recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate
+                 (RetainedFallbackCommitCertificate
                     (fallback_commit_vote_slot vote)
-                    (List.map
-                       (fun entry =>
-                          (entry_proposer entry, EvidenceFallbackQC entry []))
-                       (fallback_commit_vote_entries vote))
-                    (Some []))
+                    (fallback_commit_vote_entries vote) fallback_cert)
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote) fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
+              as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+            simpl.
+            pose proof
+              (process_retained_finalization_certificate_skipped_slots_source_nil
+                 (RetainedFallbackCommitCertificate
+                    (fallback_commit_vote_slot vote)
+                    (fallback_commit_vote_entries vote) fallback_cert)
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote) fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st))
+                 (st' := recovery_st) (outputs := outputs)
+                 (sent := recovery_sent) Hprocess) as Hprocess_source.
+            change
+              (skipped_slots_source
                  (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
-              as [outs_commit st_commit].
-            unfold skipped_slots_source.
-            intros slot_no Hskipped. left. exact Hskipped. }
+                    (fallback_commit_vote_slot vote) slot_state st)
+                 [] recovery_st) in Hprocess_source.
+            apply skipped_slots_source_weaken_outputs.
+            eapply skipped_slots_source_nil_chain.
+            { apply put_slot_state_skipped_slots_source. }
+            exact Hprocess_source. }
           apply put_slot_state_skipped_slots_source. }
         apply put_slot_state_skipped_slots_source. }
       intros slot_no Hskipped; left; exact Hskipped. }
@@ -19736,8 +20222,28 @@ Section McpNetHandlerProofs.
             slot_finalized s st = false /\
             slot_skipped s st = false));
           simpl.
-      { destruct (active_participating s st); simpl;
-          intros slot_no Hskipped; left; exact Hskipped. }
+      { destruct (active_participating s st) eqn:Hactive; simpl.
+        { destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate
+               (RetainedFallbackCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [[outputs recovery_st] recovery_sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_skipped_slots_source_nil
+               (RetainedFallbackCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st)
+               (st' := recovery_st) (outputs := outputs)
+               (sent := recovery_sent) Hprocess) as Hprocess_source.
+          change (skipped_slots_source st [] recovery_st) in Hprocess_source.
+          apply skipped_slots_source_weaken_outputs.
+          exact Hprocess_source. }
+        intros slot_no Hskipped; left; exact Hskipped. }
       intros slot_no Hskipped; left; exact Hskipped. }
     intros slot_no Hskipped; left; exact Hskipped.
   Qed.
