@@ -19976,7 +19976,7 @@ Section McpLivenessProofs.
                    s (tp_dst p_fast) (metablock_entries mb)
                    (sign_commit_entries
                       (tp_dst p_fast) s (metablock_entries mb))
-                   None) /\
+                      (decrypt_share (tp_dst p_fast) s)) /\
             tp_sent_at p_commit = te_time ev_fast /\
             @delivered_same_contents_in_trace_by McpTimedParamsT
               p_commit
@@ -27549,7 +27549,7 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
-      mcp_liveness_finalize_remembered_certificate_slot_state_transition_raw
+      mcp_liveness_finalize_remembered_certificate_slot_state_transition
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -27582,38 +27582,6 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
-      mcp_liveness_finalize_remembered_certificate_slot_state_transition
-      (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert
-      (remember_finalization_certificate cert st) = (outs, st', sent) ->
-    forall target_slot,
-      get_slot_state target_slot st' = get_slot_state target_slot st \/
-      get_slot_state target_slot st' =
-        mark_slot_finalized (get_slot_state target_slot st).
-  Proof.
-    intros Hhandler target_slot.
-    unfold finalize_retained_certificate_and_release in Hhandler.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert
-         (remember_finalization_certificate cert st))
-      as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
-    inversion Hhandler; subst; clear Hhandler.
-    eapply
-      mcp_liveness_finalize_remembered_certificate_slot_state_transition_raw.
-    exact Hfinalize.
-  Qed.
-
-  Lemma
       mcp_liveness_finalize_remembered_certificate_slot_state_transition_with_prefix
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
@@ -27642,8 +27610,7 @@ Section McpLivenessProofs.
          (remember_finalization_certificate cert st))
       as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
     inversion Hhandler; subst; clear Hhandler.
-    eapply
-      mcp_liveness_finalize_remembered_certificate_slot_state_transition_raw.
+    eapply mcp_liveness_finalize_remembered_certificate_slot_state_transition.
     exact Hfinalize.
   Qed.
 
@@ -27709,9 +27676,6 @@ Section McpLivenessProofs.
                  validators recover_proposals retained opened_state)
               as [[finalization_outputs finalization_state] finalization_sent]
               eqn:Hfinalize.
-            unfold finalize_retained_certificate_and_release in Hhandler.
-            rewrite Hfinalize in Hhandler.
-            cbn in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             destruct
               (mcp_liveness_finalize_retained_certificate_slot_state_transition
@@ -28540,12 +28504,9 @@ Section McpLivenessProofs.
                     st0))
               as [[finalization_outputs finalization_state] finalization_sent]
               eqn:Hfinalize.
-            unfold finalize_retained_certificate_and_release in Hhandler.
-            rewrite Hfinalize in Hhandler.
-            cbn in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             destruct
-              (mcp_liveness_finalize_remembered_certificate_slot_state_transition_raw
+              (mcp_liveness_finalize_remembered_certificate_slot_state_transition
                  Hfinalize target_slot)
               as [Hsame | Hmarked].
             {
