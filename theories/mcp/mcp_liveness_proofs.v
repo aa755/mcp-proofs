@@ -63151,6 +63151,31 @@ Section McpLivenessProofs.
     destruct (vote_seen vote (mss_votes slot_state)); reflexivity.
   Qed.
 
+  Lemma mcp_liveness_record_valid_vote_chunks_preserves_mvba_invoked
+      (eligible_for_vote : bool) (chunks : list ChunkMessageT)
+      (slot_state : McpSlotStateT) :
+    mss_mvba_invoked
+      (record_valid_vote_chunks
+         valid_chunk_message eligible_for_vote chunks slot_state) =
+    mss_mvba_invoked slot_state.
+  Proof.
+    revert slot_state.
+    induction chunks as [| chunk rest IH]; intros slot_state; simpl.
+    {
+      reflexivity.
+    }
+    {
+      destruct (valid_chunk_message chunk).
+      {
+        rewrite IH.
+        apply mcp_liveness_record_chunk_preserves_mvba_invoked.
+      }
+      {
+        exact (IH slot_state).
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_record_commit_vote_preserves_mvba_invoked
       (vote : CommitVoteRecordT) (slot_state : McpSlotStateT) :
     mss_mvba_invoked (record_commit_vote vote slot_state) =
@@ -64934,17 +64959,21 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
+          eapply
+            mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
+          {
+            exact Hhandler.
+          }
+          {
             refine
               ((mcp_liveness_put_slot_state_preserves_existing_mvba_invoked
                   target msg_slot st
-                  (record_chunk eligible_for_vote chunk slot_state) _) Hinvoked);
-            intro Hslot_invoked;
-            subst slot_state;
-            rewrite mcp_liveness_record_chunk_preserves_mvba_invoked;
+                  (record_chunk eligible_for_vote chunk slot_state) _) Hinvoked).
+            intro Hslot_invoked.
+            subst slot_state.
+            rewrite mcp_liveness_record_chunk_preserves_mvba_invoked.
             exact Hslot_invoked.
+          }
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -64992,6 +65021,8 @@ Section McpLivenessProofs.
           {
             intro Hslot_invoked.
             rewrite mcp_liveness_record_vote_preserves_mvba_invoked.
+            rewrite
+              mcp_liveness_record_valid_vote_chunks_preserves_mvba_invoked.
             exact Hslot_invoked.
           }
         }
@@ -65009,7 +65040,11 @@ Section McpLivenessProofs.
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now msg_slot mb slot_state)
               as [[slot_state_after outs_fast] sent_fast] eqn:Hprocess.
-            inversion Hhandler; subst; clear Hhandler.
+            eapply
+              mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
+            {
+              exact Hhandler.
+            }
             refine
               ((mcp_liveness_put_slot_state_preserves_existing_mvba_invoked
                   target msg_slot st slot_state_after _) Hinvoked).
@@ -65033,7 +65068,11 @@ Section McpLivenessProofs.
                  sign_fallback_slot valid_fast_metablock valid_mvba_input
                  try_fallback_metablock me now msg_slot st0)
               as [[outs_phase st_after] sent_phase] eqn:Hphase.
-            inversion Hhandler; subst; clear Hhandler.
+            eapply
+              mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
+            {
+              exact Hhandler.
+            }
             assert (Hput : mcp_mvba_invoked_local_preserved target st st0).
             {
               subst st0.
@@ -65043,7 +65082,7 @@ Section McpLivenessProofs.
             }
             assert
               (Hphase_pres :
-                mcp_mvba_invoked_local_preserved target st0 st').
+                mcp_mvba_invoked_local_preserved target st0 st_after).
             {
               eapply
                 mcp_liveness_slot_phase_step_preserves_existing_mvba_invoked_any_slot.
@@ -65062,7 +65101,11 @@ Section McpLivenessProofs.
                sign_fallback_slot valid_fast_metablock valid_mvba_input
                try_fallback_metablock me now msg_slot st0)
             as [[outs_phase st_after] sent_phase] eqn:Hphase.
-          inversion Hhandler; subst; clear Hhandler.
+          eapply
+            mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
+          {
+            exact Hhandler.
+          }
           assert (Hput : mcp_mvba_invoked_local_preserved target st st0).
           {
             subst st0.
@@ -65072,7 +65115,7 @@ Section McpLivenessProofs.
           }
           assert
             (Hphase_pres :
-              mcp_mvba_invoked_local_preserved target st0 st').
+              mcp_mvba_invoked_local_preserved target st0 st_after).
           {
             eapply
               mcp_liveness_slot_phase_step_preserves_existing_mvba_invoked_any_slot.
