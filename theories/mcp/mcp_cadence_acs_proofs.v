@@ -4734,7 +4734,7 @@ Section McpCadenceAcsProofs.
     cbn [cadence_honest_timer_handler] in Hhandler.
     destruct
       (cadence_open_scheduled_prefix
-         validators network_delta phase_gap clock_epsilon recover_proposals
+         validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
          valid_fast_commit_certificate conductor_config
          me (slot_number slot_no)
@@ -7718,7 +7718,7 @@ Section McpCadenceAcsProofs.
       cbn [cadence_honest_timer_handler] in Hhandle.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s)
@@ -7805,7 +7805,7 @@ Section McpCadenceAcsProofs.
       cbn [cadence_honest_timer_handler] in Hhandle.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s)
@@ -7893,7 +7893,7 @@ Section McpCadenceAcsProofs.
       cbn [cadence_honest_timer_handler] in Hhandle.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s)
