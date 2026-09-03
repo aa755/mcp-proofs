@@ -32899,6 +32899,184 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_try_emit_pending_fallback_commit_preserves_path_vote
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    try_emit_pending_fallback_commit
+      validators decrypt_share sign_fallback_entry sign_commit_entries
+      me s slot_state = (slot_state', sent) ->
+    mss_path_vote slot_state' = mss_path_vote slot_state.
+  Proof.
+    unfold try_emit_pending_fallback_commit.
+    destruct (mss_pending_mvba_decision slot_state) as [mb|]; simpl.
+    {
+      destruct
+        (decidable.bool_decide
+           (metablock_slot mb = s /\
+            mss_finalized slot_state = false /\
+            length (metablock_evidence mb) <= length validators)); simpl.
+      {
+        destruct
+          (fallback_commit_assigned_chunks
+             me (metablock_evidence mb) (mss_chunks slot_state));
+          intros Hstep; inversion Hstep; subst; reflexivity.
+      }
+      intros Hstep; inversion Hstep; subst; reflexivity.
+    }
+    intros Hstep; inversion Hstep; subst; reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_retry_retained_finalization_preserves_path_vote_any_slot
+      (retry_slot target : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    retry_retained_finalization
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate
+      retry_slot st = (outs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized retry_slot st); simpl.
+    { intro Hstep. inversion Hstep; reflexivity. }
+    destruct (slot_skipped retry_slot st); simpl.
+    { intro Hstep. inversion Hstep; reflexivity. }
+    destruct
+      (finalization_certificate_for
+         retry_slot (mls_finalization_certificates st))
+      as [cert|] eqn:Hcert; simpl.
+    2: { intro Hstep. inversion Hstep; reflexivity. }
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st); simpl.
+    2: { intro Hstep. inversion Hstep; reflexivity. }
+    pose proof
+      (finalization_certificate_for_slot
+         retry_slot (mls_finalization_certificates st) Hcert) as Hcert_slot.
+    unfold finalize_retained_certificate, emit_finalization_outputs.
+    intro Hstep.
+    inversion Hstep; subst; clear Hstep.
+    unfold update_slot_state.
+    destruct
+      (decide (target = retained_finalization_slot cert)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      apply mcp_liveness_mark_slot_finalized_preserves_path_vote.
+    }
+    rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+      (me : Validator) (progress_slot target : SlotT)
+      (initial_outputs : list McpOutputT) (st st' : McpLocalStateT)
+      (initial_sent sent : list (Validator * McpMessageT))
+      (outputs : list McpOutputT) :
+    continue_after_chunk_progress
+      validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me progress_slot (initial_outputs, st, initial_sent) =
+      (outputs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me progress_slot (get_slot_state progress_slot st))
+      as [slot_state' fallback_sent] eqn:Hfallback.
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         progress_slot (put_slot_state progress_slot slot_state' st))
+      as [[recovery_outputs st''] recovery_sent] eqn:Hretry.
+    intro Hstep.
+    inversion Hstep; subst; clear Hstep.
+    rewrite
+      (mcp_liveness_retry_retained_finalization_preserves_path_vote_any_slot
+         progress_slot target (put_slot_state progress_slot slot_state' st)
+         Hretry).
+    destruct (decide (target = progress_slot)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      apply
+        mcp_liveness_try_emit_pending_fallback_commit_preserves_path_vote
+        in Hfallback.
+      exact Hfallback.
+    }
+    rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (target : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_retained_finalization_certificate
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate
+      cert st = (outs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st); simpl.
+    {
+      unfold finalize_retained_certificate, emit_finalization_outputs.
+      intro Hstep.
+      inversion Hstep; subst; clear Hstep.
+      unfold update_slot_state.
+      destruct
+        (decide (target = retained_finalization_slot cert)) as [Heq | Hneq].
+      {
+        subst target.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        apply mcp_liveness_mark_slot_finalized_preserves_path_vote.
+      }
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      reflexivity.
+    }
+    intro Hstep.
+    inversion Hstep; subst; reflexivity.
+  Qed.
+
+  Lemma
+    mcp_liveness_process_retained_finalization_preserves_path_vote_with_prefix
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (target : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      {prefix : list McpOutputT} :
+    (let '(cert_outputs, cert_state, cert_sent) :=
+       process_retained_finalization_certificate
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st in
+     (prefix ++ cert_outputs, cert_state, cert_sent)) = (outs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    destruct
+      (process_retained_finalization_certificate
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st)
+      as [[cert_outputs cert_state] cert_sent] eqn:Hprocess.
+    intro Hstep.
+    inversion Hstep; subst; clear Hstep.
+    eapply
+      mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot.
+    exact Hprocess.
+  Qed.
+
   Lemma mcp_liveness_honest_net_handler_new_fallback_path_sends
       (now : LocalTime) (me src dst : Validator) (msg : McpMessageT)
       (st st' : McpLocalStateT)
@@ -32940,31 +33118,32 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
-            assert
-              (Hbranch_not :
-                mss_path_vote
-                  (get_slot_state s
-                     (put_slot_state msg_slot
-                        (record_chunk eligible_for_vote chunk slot_state) st)) <>
-                PathVoteFallback).
-          all:
-            try
-              (
-              eapply mcp_liveness_put_slot_state_preserves_nonfallback_path;
-              [ intro Heq;
-                subst s;
-                subst slot_state;
-                rewrite mcp_liveness_record_chunk_preserves_path_vote;
-                exact Hnot_fallback
-              | exact Hnot_fallback
-              ]
-              ).
-          all:
-            (exfalso;
-             exact (Hbranch_not Hpath_after)).
+          rewrite
+            (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+               me msg_slot s []
+               (put_slot_state msg_slot
+                  (record_chunk eligible_for_vote chunk slot_state) st)
+               [] Hhandler) in Hpath_after.
+          assert
+            (Hbranch_not :
+              mss_path_vote
+                (get_slot_state s
+                   (put_slot_state msg_slot
+                      (record_chunk eligible_for_vote chunk slot_state) st)) <>
+              PathVoteFallback).
+          {
+            eapply mcp_liveness_put_slot_state_preserves_nonfallback_path.
+            {
+              intro Heq.
+              subst s.
+              subst slot_state.
+              rewrite mcp_liveness_record_chunk_preserves_path_vote.
+              exact Hnot_fallback.
+            }
+            exact Hnot_fallback.
+          }
+          exfalso.
+          exact (Hbranch_not Hpath_after).
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -32991,7 +33170,12 @@ Section McpLivenessProofs.
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
              then slot_state0
-             else record_vote incoming_vote slot_state0) in *.
+             else
+               record_vote incoming_vote
+                 (record_valid_vote_chunks
+                    valid_chunk_message
+                    (decidable.bool_decide (now <= slot_deadline msg_slot))
+                    (vote_message_chunks incoming_vote) slot_state0)) in *.
         assert
           (Hslot_state_not :
             s = msg_slot ->
@@ -33008,6 +33192,7 @@ Section McpLivenessProofs.
           {
             subst slot_state0.
             rewrite mcp_liveness_record_vote_preserves_path_vote.
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
             exact Hnot_fallback.
           }
         }
@@ -33025,7 +33210,11 @@ Section McpLivenessProofs.
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now msg_slot mb slot_state)
               as [[slot_state_after outs_fast] sent_fast] eqn:Hprocess.
-            inversion Hhandler; subst; clear Hhandler.
+            rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s outs_fast
+                 (put_slot_state msg_slot slot_state_after st) sent_fast
+                 Hhandler) in Hpath_after.
             assert
               (Hbranch_not :
                 mss_path_vote
@@ -33058,7 +33247,10 @@ Section McpLivenessProofs.
                  sign_fallback_slot valid_fast_metablock valid_mvba_input
                  try_fallback_metablock me now msg_slot st0)
               as [[outs_phase st_after] sent_phase] eqn:Hphase.
-            inversion Hhandler; subst; clear Hhandler.
+            rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s outs_phase st_after sent_phase Hhandler)
+              in Hpath_after.
             destruct (decide (s = msg_slot)) as [Heq | Hneq].
             {
               subst msg_slot.
@@ -33073,24 +33265,30 @@ Section McpLivenessProofs.
                 exact Heq.
               }
               rewrite <- Heq in Hphase.
-              eapply mcp_liveness_slot_phase_step_new_fallback_path_sends.
+              assert
+                (Hphase_progress :
+                  exists vote,
+                    fallback_vote_slot vote = s /\
+                    fallback_vote_voter vote = me /\
+                    In (dst, MMsgFallbackVote vote) sent_phase).
               {
-                exact Hphase.
+                eapply mcp_liveness_slot_phase_step_new_fallback_path_sends.
+                { exact Hphase. }
+                { exact Hdst. }
+                { exact Hst0_not. }
+                { exact Hpath_after. }
               }
-              {
-                exact Hdst.
-              }
-              {
-                exact Hst0_not.
-              }
-              {
-                exact Hpath_after.
-              }
+              destruct Hphase_progress as [vote [Hslot [Hvoter Hin_phase]]].
+              exists vote.
+              repeat split; try assumption.
+              eapply mcp_liveness_continue_after_chunk_progress_preserves_sent;
+                eauto.
             }
             {
               pose proof
                 (@mcp_liveness_slot_phase_step_other_slot_state
-                   me now msg_slot s st0 st' outs sent Hneq Hphase)
+                   me now msg_slot s st0 st_after outs_phase sent_phase
+                   Hneq Hphase)
                 as Hstate.
               rewrite Hstate in Hpath_after.
               subst st0.
@@ -33110,7 +33308,10 @@ Section McpLivenessProofs.
                sign_fallback_slot valid_fast_metablock valid_mvba_input
                try_fallback_metablock me now msg_slot st0)
             as [[outs_phase st_after] sent_phase] eqn:Hphase.
-          inversion Hhandler; subst; clear Hhandler.
+          rewrite
+            (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+               me msg_slot s outs_phase st_after sent_phase Hhandler)
+            in Hpath_after.
           destruct (decide (s = msg_slot)) as [Heq | Hneq].
           {
             subst msg_slot.
@@ -33125,24 +33326,29 @@ Section McpLivenessProofs.
               exact Heq.
             }
             rewrite <- Heq in Hphase.
-            eapply mcp_liveness_slot_phase_step_new_fallback_path_sends.
+            assert
+              (Hphase_progress :
+                exists vote,
+                  fallback_vote_slot vote = s /\
+                  fallback_vote_voter vote = me /\
+                  In (dst, MMsgFallbackVote vote) sent_phase).
             {
-              exact Hphase.
+              eapply mcp_liveness_slot_phase_step_new_fallback_path_sends.
+              { exact Hphase. }
+              { exact Hdst. }
+              { exact Hst0_not. }
+              { exact Hpath_after. }
             }
-            {
-              exact Hdst.
-            }
-            {
-              exact Hst0_not.
-            }
-            {
-              exact Hpath_after.
-            }
+            destruct Hphase_progress as [vote [Hslot [Hvoter Hin_phase]]].
+            exists vote.
+            repeat split; try assumption.
+            eapply mcp_liveness_continue_after_chunk_progress_preserves_sent;
+              eauto.
           }
           {
             pose proof
               (@mcp_liveness_slot_phase_step_other_slot_state
-                 me now msg_slot s st0 st' outs sent Hneq Hphase)
+                 me now msg_slot s st0 st_after outs_phase sent_phase Hneq Hphase)
               as Hstate.
             rewrite Hstate in Hpath_after.
             subst st0.
@@ -33248,23 +33454,21 @@ Section McpLivenessProofs.
                   msg_slot (commit_vote_entries incoming_commit_vote)
                   fast_cert = true)).
           {
-            destruct
-              (mcp_liveness_finalize_remembered_certificate_slot_state_transition_with_prefix
-                 Hhandler s)
-              as [Hsame | Hmarked].
-            {
-              rewrite Hsame in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
-            {
-              rewrite Hmarked in Hpath_after.
-              rewrite
-                mcp_liveness_mark_slot_finalized_preserves_path_vote
-                in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
+            rewrite
+              (mcp_liveness_process_retained_finalization_preserves_path_vote_with_prefix
+                 (RetainedFastCommitCertificate
+                    msg_slot (commit_vote_entries incoming_commit_vote)
+                    fast_cert)
+                 s
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       msg_slot (commit_vote_entries incoming_commit_vote)
+                       fast_cert)
+                    st0)
+                 Hhandler) in Hpath_after.
+            cbn [remember_finalization_certificate] in Hpath_after.
+            exfalso.
+            exact (Hst0_not Hpath_after).
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -33295,23 +33499,13 @@ Section McpLivenessProofs.
              RetainedFastCommitCertificate qc_slot entries cert) in *.
         destruct (active_participating qc_slot st).
         {
-          destruct
-            (mcp_liveness_finalize_remembered_certificate_slot_state_transition
-               Hhandler s)
-            as [Hsame | Hmarked].
-          {
-            rewrite Hsame in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
-          {
-            rewrite Hmarked in Hpath_after.
-            rewrite
-              mcp_liveness_mark_slot_finalized_preserves_path_vote
-              in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
+          rewrite
+            (mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+               retained s (remember_finalization_certificate retained st)
+               Hhandler) in Hpath_after.
+          cbn [remember_finalization_certificate] in Hpath_after.
+          exfalso.
+          exact (Hnot_fallback Hpath_after).
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -33466,23 +33660,23 @@ Section McpLivenessProofs.
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
           {
-            destruct
-              (mcp_liveness_finalize_remembered_certificate_slot_state_transition
-                 Hhandler s)
-              as [Hsame | Hmarked].
-            {
-              rewrite Hsame in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
-            {
-              rewrite Hmarked in Hpath_after.
-              rewrite
-                mcp_liveness_mark_slot_finalized_preserves_path_vote
-                in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
+            rewrite
+              (mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+                 (RetainedFallbackCommitCertificate
+                    msg_slot
+                    (fallback_commit_vote_entries incoming_fallback_commit_vote)
+                    cert')
+                 s
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       msg_slot
+                       (fallback_commit_vote_entries incoming_fallback_commit_vote)
+                       cert')
+                    st0)
+                 Hhandler) in Hpath_after.
+            cbn [remember_finalization_certificate] in Hpath_after.
+            exfalso.
+            exact (Hst0_not Hpath_after).
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -33519,23 +33713,13 @@ Section McpLivenessProofs.
                fallback_qc_slot fallback_entries fallback_cert) in *.
         destruct (active_participating fallback_qc_slot st).
         {
-          destruct
-            (mcp_liveness_finalize_remembered_certificate_slot_state_transition
-               Hhandler s)
-            as [Hsame | Hmarked].
-          {
-            rewrite Hsame in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
-          {
-            rewrite Hmarked in Hpath_after.
-            rewrite
-              mcp_liveness_mark_slot_finalized_preserves_path_vote
-              in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
+          rewrite
+            (mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+               retained s (remember_finalization_certificate retained st)
+               Hhandler) in Hpath_after.
+          cbn [remember_finalization_certificate] in Hpath_after.
+          exfalso.
+          exact (Hnot_fallback Hpath_after).
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -33735,7 +33919,7 @@ Section McpLivenessProofs.
             inversion Hhandler; subst; clear Hhandler.
             pose proof
               (@mcp_liveness_slot_phase_step_other_slot_state
-                 me now msg_slot s st0 st' outs sent Hneq Hphase)
+                 me now msg_slot s st0 st_after outs_phase sent_phase Hneq Hphase)
               as Hstate.
             rewrite Hstate in Hpath_after.
             subst st0.
@@ -33901,23 +34085,21 @@ Section McpLivenessProofs.
                   msg_slot (commit_vote_entries incoming_commit_vote)
                   fast_cert = true)).
           {
-            destruct
-              (mcp_liveness_finalize_remembered_certificate_slot_state_transition_with_prefix
-                 Hhandler s)
-              as [Hsame | Hmarked].
-            {
-              rewrite Hsame in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
-            {
-              rewrite Hmarked in Hpath_after.
-              rewrite
-                mcp_liveness_mark_slot_finalized_preserves_path_vote
-                in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
+            rewrite
+              (mcp_liveness_process_retained_finalization_preserves_path_vote_with_prefix
+                 (RetainedFastCommitCertificate
+                    msg_slot (commit_vote_entries incoming_commit_vote)
+                    fast_cert)
+                 s
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       msg_slot (commit_vote_entries incoming_commit_vote)
+                       fast_cert)
+                    st0)
+                 Hhandler) in Hpath_after.
+            cbn [remember_finalization_certificate] in Hpath_after.
+            exfalso.
+            exact (Hst0_not Hpath_after).
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -34580,23 +34762,13 @@ Section McpLivenessProofs.
              RetainedFastCommitCertificate qc_slot entries cert) in *.
         destruct (active_participating qc_slot st).
         {
-          destruct
-            (mcp_liveness_finalize_remembered_certificate_slot_state_transition
-               Hhandler s)
-            as [Hsame | Hmarked].
-          {
-            rewrite Hsame in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
-          {
-            rewrite Hmarked in Hpath_after.
-            rewrite
-              mcp_liveness_mark_slot_finalized_preserves_path_vote
-              in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
+          rewrite
+            (mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+               retained s (remember_finalization_certificate retained st)
+               Hhandler) in Hpath_after.
+          cbn [remember_finalization_certificate] in Hpath_after.
+          exfalso.
+          exact (Hnot_fallback Hpath_after).
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -34744,23 +34916,23 @@ Section McpLivenessProofs.
                (fallback_commit_vote_entries incoming_fallback_commit_vote)
                cert').
           {
-            destruct
-              (mcp_liveness_finalize_remembered_certificate_slot_state_transition
-                 Hhandler s)
-              as [Hsame | Hmarked].
-            {
-              rewrite Hsame in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
-            {
-              rewrite Hmarked in Hpath_after.
-              rewrite
-                mcp_liveness_mark_slot_finalized_preserves_path_vote
-                in Hpath_after.
-              exfalso.
-              exact (Hst0_not Hpath_after).
-            }
+            rewrite
+              (mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+                 (RetainedFallbackCommitCertificate
+                    msg_slot
+                    (fallback_commit_vote_entries incoming_fallback_commit_vote)
+                    cert')
+                 s
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       msg_slot
+                       (fallback_commit_vote_entries incoming_fallback_commit_vote)
+                       cert')
+                    st0)
+                 Hhandler) in Hpath_after.
+            cbn [remember_finalization_certificate] in Hpath_after.
+            exfalso.
+            exact (Hst0_not Hpath_after).
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -34797,23 +34969,13 @@ Section McpLivenessProofs.
                fallback_qc_slot fallback_entries fallback_cert) in *.
         destruct (active_participating fallback_qc_slot st).
         {
-          destruct
-            (mcp_liveness_finalize_remembered_certificate_slot_state_transition
-               Hhandler s)
-            as [Hsame | Hmarked].
-          {
-            rewrite Hsame in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
-          {
-            rewrite Hmarked in Hpath_after.
-            rewrite
-              mcp_liveness_mark_slot_finalized_preserves_path_vote
-              in Hpath_after.
-            exfalso.
-            exact (Hnot_fallback Hpath_after).
-          }
+          rewrite
+            (mcp_liveness_process_retained_finalization_preserves_path_vote_any_slot
+               retained s (remember_finalization_certificate retained st)
+               Hhandler) in Hpath_after.
+          cbn [remember_finalization_certificate] in Hpath_after.
+          exfalso.
+          exact (Hnot_fallback Hpath_after).
         }
         {
           inversion Hhandler; subst; clear Hhandler.
