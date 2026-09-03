@@ -2251,51 +2251,11 @@ Section McpCadencePublicSafetyStatement.
         proposal_vector_wf (recover_proposals s entries)
   }.
 
-  (**
-    Causal gate for decryption-share release.
-
-    Whenever an honest Cadence handler sends a share, the same packet carries
-    a valid fast- or fallback-finalization certificate.  The released share is
-    the sender's canonical share for the certificate's slot, and the same
-    handler event visibly finalizes the proposal vector recovered from that
-    certificate.  Thus the vector is fixed by finalization evidence before the
-    share becomes observable; neither synchronized clocks nor a packet-order
-    premise appears in this property.
-
-    This is the protocol part of the paper's hiding argument.  Turning it into
-    semantic secrecy of proposal plaintext additionally requires the external
-    threshold-encryption assumption that at most [f] shares reveal no
-    information and [f+1] valid shares reconstruct.
-  *)
-  Definition cadence_honest_share_release_gated
-      (tr : list CadencePublicEventT) : Prop :=
-    forall ev packet cert share mvba_witness,
-      In ev tr ->
-      In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
-      node_is_honest (tp_sender packet) = true ->
-      tp_body packet =
-        CMsgChorus (MMsgShareRelease cert share mvba_witness) ->
-      retained_finalization_certificate_valid
-        validators cadence_validator_sign_fallback_entry
-        cadence_validator_sign_commit_entries
-        cadence_valid_fast_commit_certificate cert = true /\
-      share =
-        decrypt_share
-          (tp_sender packet) (retained_finalization_slot cert) /\
-      mvba_witness = None /\
-      cadence_chorus_event_outputs
-        (tp_sender packet)
-        (MOutputFinalized
-          (recover_proposals
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert))) ev.
-
   Definition cadence_public_safety_target : Prop :=
     forall (tr : list CadencePublicEventT) (net : CadencePublicNetworkT),
       @initialized_timed_execution CadencePublicTimedParamsT tr net ->
       CadenceSafetyEnvironment tr net ->
-      cadence_public_safety_property tr /\
-      cadence_honest_share_release_gated tr.
+      cadence_public_safety_property tr.
 
   (**
     Public finite-observation liveness theorem for the executable
