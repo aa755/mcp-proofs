@@ -898,8 +898,8 @@ Section McpProtocol.
       (fallback_commit_certificate : list FallbackCommitVoteRecord)
   | MMsgShareRelease
       (share_release_certificate : RetainedFinalizationCertificate)
+      (share_release_voter : Validator)
       (share_release_share : Share)
-      (share_release_mvba_witness : option MvbaCert)
   | MMsgBufferedReplay
       (replay_original_src : Validator)
       (replay_message : BufferedMcpMessage).
@@ -975,7 +975,7 @@ Section McpProtocol.
   Definition retained_share_release_message
       (me : Validator) (cert : RetainedFinalizationCertificate) : McpMessage :=
     MMsgShareRelease
-      cert (decrypt_share me (retained_finalization_slot cert)) None.
+      cert me (decrypt_share me (retained_finalization_slot cert)).
 
   Inductive McpInput : Type :=
   | MInputProposal

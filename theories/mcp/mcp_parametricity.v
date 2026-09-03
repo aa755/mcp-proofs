@@ -67,8 +67,6 @@ Section McpParametricity.
     @FallbackCommitVoteRecord Validator Root Share Sig.
   Let FallbackVoteMessageT (Sig : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig.
-  Let RetainedFinalizationCertificateT (Sig : Type) : Type :=
-    @RetainedFinalizationCertificate Validator Root Share Sig FastCommitCert.
   Let BufferedMcpMessageT (Sig : Type) : Type :=
     @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig.
   Let McpMessageT (Sig : Type) : Type :=
@@ -302,26 +300,6 @@ Section McpParametricity.
       fallback_commit_vote_share voteB;
   }.
 
-  Inductive RetainedFinalizationCertificate_R
-      {SigA SigB : Type}
-      (Sig_R : SigA -> SigB -> Prop) :
-      RetainedFinalizationCertificateT SigA ->
-      RetainedFinalizationCertificateT SigB -> Prop :=
-  | RetainedFastCommitCertificate_R
-      (s : SlotT) (entries : list (@Entry Validator Root))
-      (cert : FastCommitCert) :
-      RetainedFinalizationCertificate_R
-        (RetainedFastCommitCertificate s entries cert)
-        (RetainedFastCommitCertificate s entries cert)
-  | RetainedFallbackCommitCertificate_R
-      (s : SlotT) (entries : list (@Entry Validator Root))
-      (certA : list (FallbackCommitVoteRecordT SigA))
-      (certB : list (FallbackCommitVoteRecordT SigB)) :
-      Forall2 (@FallbackCommitVoteRecord_R SigA SigB Sig_R) certA certB ->
-      RetainedFinalizationCertificate_R
-        (RetainedFallbackCommitCertificate s entries certA)
-        (RetainedFallbackCommitCertificate s entries certB).
-
   Inductive BufferedMcpMessage_R
       {SigA SigB : Type}
       (Sig_R : SigA -> SigB -> Prop)
@@ -396,12 +374,12 @@ Section McpParametricity.
         McpMessage_R
           (MMsgFallbackCommitQC s entries certA)
           (MMsgFallbackCommitQC s entries certB)
-  | MMsgShareRelease_R :
-      forall certA certB share mvba_witness,
-        @RetainedFinalizationCertificate_R SigA SigB Sig_R certA certB ->
+  | MMsgCommit_R :
+      forall s mbA mbB cert,
+        @MetaBlock_R SigA SigB Sig_R mbA mbB ->
         McpMessage_R
-          (MMsgShareRelease certA share mvba_witness)
-          (MMsgShareRelease certB share mvba_witness)
+          (MMsgCommit s mbA cert)
+          (MMsgCommit s mbB cert)
   | MMsgBufferedReplay_R :
       forall original_src bufferedA bufferedB,
         @BufferedMcpMessage_R SigA SigB Sig_R bufferedA bufferedB ->
