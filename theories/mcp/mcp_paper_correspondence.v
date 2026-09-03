@@ -420,8 +420,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   The current verified bundle covers MCP safety and finite-observation
   liveness for the executable Chorus model and the finite composed
   ACS/median-Conductor replay boundary under explicit module/network
-  contracts.  It does not yet claim the paper's censorship-resistance or hiding
-  properties.  It also does not yet replace the finite replay/full-target
+  contracts.  It also proves the protocol-side causal premise of hiding:
+  [cadence_public_causal_hiding_target_holds] shows that an honest share is
+  released only with finalization evidence that fixes every later honest result
+  for the slot.  It does not yet formalize the paper's computational real/ideal
+  hiding experiment or its threshold IB-KEM/random-oracle reduction, and it
+  does not claim censorship resistance.  It also does not replace the finite
+  replay/full-target
   bridge with a single coinductive infinite distributed wrapper that runs ACS,
   Conductor, Chorus, DA, and MVBA as one semantics.
 
