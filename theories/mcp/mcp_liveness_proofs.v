@@ -59866,33 +59866,6 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_finalize_retained_certificate_and_release_mvba_invoked_back
-      (me : Validator) (target : SlotT)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    mss_mvba_invoked (get_slot_state target st') = true ->
-    mss_mvba_invoked (get_slot_state target st) = true.
-  Proof.
-    unfold finalize_retained_certificate_and_release.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
-    intros Hhandler Hinvoked.
-    inversion Hhandler; subst; clear Hhandler.
-    eapply mcp_liveness_finalize_retained_certificate_mvba_invoked_back;
-      eauto.
-  Qed.
-
   Lemma mcp_liveness_honest_input_handler_invoked_source
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -59962,7 +59935,7 @@ Section McpLivenessProofs.
             pose proof
               (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
                  target retained opened_state st'
-                 cert_outputs cert_sent Hfinalize Hinvoked)
+                 cert_outputs sent Hfinalize Hinvoked)
               as Hopened_invoked.
             subst opened_state.
             rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state
@@ -60227,34 +60200,6 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma
-    mcp_liveness_finalize_retained_certificate_and_release_preserves_existing_mvba_invoked
-      (me : Validator) (target : SlotT)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    mcp_mvba_invoked_local_preserved target st st'.
-  Proof.
-    unfold finalize_retained_certificate_and_release.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
-    intro Hhandler.
-    inversion Hhandler; subst; clear Hhandler.
-    eapply
-      mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked;
-      eauto.
-  Qed.
-
   Lemma mcp_liveness_honest_startup_handler_preserves_existing_mvba_invoked
       (me : Validator) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
@@ -60375,14 +60320,11 @@ Section McpLivenessProofs.
                  validators recover_proposals retained opened_state)
               as [[cert_outputs cert_state] cert_sent]
               eqn:Hfinalize.
-            unfold finalize_retained_certificate_and_release in Hhandler.
-            rewrite Hfinalize in Hhandler.
-            cbn in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             apply
               (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
                  target retained opened_state st'
-                 cert_outputs cert_sent Hfinalize).
+                 cert_outputs sent Hfinalize).
             subst opened_state.
             rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
             exact Hinvoked.
@@ -60626,35 +60568,7 @@ Section McpLivenessProofs.
       inversion Heq.
   Qed.
 
-  Lemma mcp_liveness_finalize_retained_certificate_and_release_no_mvba_output
-      (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
-      (target : SlotT) (mb : MetaBlockT) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    ~ In (MOutputMvbaPropose target mb) outs.
-  Proof.
-    unfold finalize_retained_certificate_and_release.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
-    intro Hhandler.
-    inversion Hhandler; subst; clear Hhandler.
-    eapply mcp_liveness_finalize_retained_certificate_no_mvba_output;
-      eauto.
-  Qed.
-
   Lemma mcp_liveness_prefixed_finalize_no_mvba_output
-      (me : Validator)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -60665,16 +60579,15 @@ Section McpLivenessProofs.
       In out prefix ->
       exists pv, out = MOutputSpeculative pv) ->
     (let '(cert_outputs, cert_state, cert_sent) :=
-       @finalize_retained_certificate_and_release
+       @finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert st in
+         validators recover_proposals cert st in
      (prefix ++ cert_outputs, cert_state, cert_sent)) =
     (outs, st', sent) ->
     ~ In (MOutputMvbaPropose target mb) outs.
   Proof.
     intros Hprefix Hhandler Hin.
-    unfold finalize_retained_certificate_and_release in Hhandler.
     destruct
       (@finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
@@ -60967,7 +60880,7 @@ Section McpLivenessProofs.
         {
           exfalso.
           eapply
-            mcp_liveness_finalize_retained_certificate_and_release_no_mvba_output.
+            mcp_liveness_finalize_retained_certificate_no_mvba_output.
           {
             exact Hhandler.
           }
@@ -61064,7 +60977,7 @@ Section McpLivenessProofs.
           {
             exfalso.
             eapply
-              mcp_liveness_finalize_retained_certificate_and_release_no_mvba_output.
+              mcp_liveness_finalize_retained_certificate_no_mvba_output.
             {
               exact Hhandler.
             }
@@ -61104,7 +61017,7 @@ Section McpLivenessProofs.
         {
           exfalso.
           eapply
-            mcp_liveness_finalize_retained_certificate_and_release_no_mvba_output.
+            mcp_liveness_finalize_retained_certificate_no_mvba_output.
           {
             exact Hhandler.
           }
@@ -61400,8 +61313,8 @@ Section McpLivenessProofs.
               (mcp_liveness_prefixed_finalize_result Hhandler)
               as [cert_outputs Hfinalize].
             apply
-              (@mcp_liveness_finalize_retained_certificate_and_release_preserves_existing_mvba_invoked
-                 me target
+              (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
+                 target
                  (RetainedFastCommitCertificate
                     msg_slot
                     (commit_vote_entries incoming_commit_vote)
@@ -61443,8 +61356,8 @@ Section McpLivenessProofs.
           simpl in Hhandler.
         {
           apply
-            (@mcp_liveness_finalize_retained_certificate_and_release_preserves_existing_mvba_invoked
-               me target
+            (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
+               target
                (RetainedFastCommitCertificate qc_slot entries cert)
                (remember_finalization_certificate
                   (RetainedFastCommitCertificate qc_slot entries cert)
@@ -61579,8 +61492,8 @@ Section McpLivenessProofs.
                fallback_cert).
           {
             apply
-              (@mcp_liveness_finalize_retained_certificate_and_release_preserves_existing_mvba_invoked
-                 me target
+              (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
+                 target
                  (RetainedFallbackCommitCertificate
                     msg_slot
                     (fallback_commit_vote_entries
@@ -61626,8 +61539,8 @@ Section McpLivenessProofs.
           simpl in Hhandler.
         {
           apply
-            (@mcp_liveness_finalize_retained_certificate_and_release_preserves_existing_mvba_invoked
-               me target
+            (@mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked
+               target
                (RetainedFallbackCommitCertificate
                   fallback_qc_slot fallback_entries fallback_cert)
                (remember_finalization_certificate
@@ -61953,8 +61866,8 @@ Section McpLivenessProofs.
               (mcp_liveness_prefixed_finalize_result Hhandler)
               as [cert_outputs Hfinalize].
             pose proof
-              (@mcp_liveness_finalize_retained_certificate_and_release_mvba_invoked_back
-                 me target
+              (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
+                 target
                  (RetainedFastCommitCertificate
                     msg_slot
                     (commit_vote_entries incoming_commit_vote)
@@ -62028,8 +61941,8 @@ Section McpLivenessProofs.
           intros Hinvoked.
           left.
           pose proof
-            (@mcp_liveness_finalize_retained_certificate_and_release_mvba_invoked_back
-               me target
+            (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
+               target
                (RetainedFastCommitCertificate qc_slot entries cert)
                (remember_finalization_certificate
                   (RetainedFastCommitCertificate qc_slot entries cert)
@@ -62170,8 +62083,8 @@ Section McpLivenessProofs.
             intros Hinvoked.
             left.
             pose proof
-              (@mcp_liveness_finalize_retained_certificate_and_release_mvba_invoked_back
-                 me target
+              (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
+                 target
                  (RetainedFallbackCommitCertificate
                     msg_slot
                     (fallback_commit_vote_entries
@@ -62251,8 +62164,8 @@ Section McpLivenessProofs.
           intros Hinvoked.
           left.
           pose proof
-            (@mcp_liveness_finalize_retained_certificate_and_release_mvba_invoked_back
-               me target
+            (@mcp_liveness_finalize_retained_certificate_mvba_invoked_back
+               target
                (RetainedFallbackCommitCertificate
                   fallback_qc_slot fallback_entries fallback_cert)
                (remember_finalization_certificate
@@ -65011,9 +64924,6 @@ Section McpLivenessProofs.
                validators recover_proposals retained opened_state)
             as [[cert_outputs cert_state] cert_sent]
             eqn:Hfinalize.
-          unfold finalize_retained_certificate_and_release in Hhandler.
-          rewrite Hfinalize in Hhandler.
-          cbn in Hhandler.
           inversion Hhandler; subst; clear Hhandler.
           simpl in Hcompleted.
           destruct Hcompleted as [Hopened | Hcompleted].
@@ -65021,7 +64931,7 @@ Section McpLivenessProofs.
             discriminate.
           }
           pose proof
-            (mcp_liveness_finalize_retained_certificate_completed_slot_raw
+            (mcp_liveness_finalize_retained_certificate_completed_slot
                slot_no Hfinalize Hcompleted) as Hslot.
           pose proof
             (finalization_certificate_for_slot
@@ -65052,8 +64962,6 @@ Section McpLivenessProofs.
             exact Hslot.
           }
           {
-            apply List.in_or_app.
-            left.
             eapply mcp_liveness_finalize_retained_certificate_broadcasts.
             {
               exact Hfinalize.
