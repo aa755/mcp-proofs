@@ -1463,7 +1463,7 @@ Section McpCadenceProtocolProofs.
         MerkleProof Share Sig FastCommitCert MvbaCert))
       (timer_commands : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals
+      validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
       me s st =
       (outputs, st', sent, timer_commands) ->
@@ -1509,7 +1509,7 @@ Section McpCadenceProtocolProofs.
         MerkleProof Share Sig FastCommitCert MvbaCert))
       (timer_commands : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals
+      validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
       conductor_config
       me target_slot_no scheduled_slots st =
@@ -1530,14 +1530,14 @@ Section McpCadenceProtocolProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
+             decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) st)
           as [[[outputs1 st1] sent1] timers1] eqn:Hopen.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
+             decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest st1)
           as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
@@ -1555,7 +1555,7 @@ Section McpCadenceProtocolProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
+             decrypt_share recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest st)
           as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
@@ -6190,7 +6190,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number open_slot)
@@ -6585,7 +6585,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number open_slot)
@@ -6986,7 +6986,7 @@ Section McpCadenceProtocolProofs.
       simpl in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number open_slot)
@@ -7671,7 +7671,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number open_slot)
