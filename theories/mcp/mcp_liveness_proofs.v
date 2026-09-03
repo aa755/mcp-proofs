@@ -47445,6 +47445,50 @@ Section McpLivenessProofs.
       }
     }
     {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      assert (Hst0 : mcp_liveness_finalized_slots_completed_state st0).
+      {
+        subst st0.
+        cbn [remember_finalization_certificate].
+        apply
+          mcp_liveness_put_slot_state_preserves_finalized_slots_completed_state.
+        {
+          exact Hstate.
+        }
+        apply mcp_liveness_record_valid_vote_chunks_preserves_finalized.
+      }
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        destruct (active_participating msg_slot st).
+        {
+          eapply
+            mcp_liveness_process_retained_finalization_finalized_slots_completed_state.
+          {
+            exact Hhandler.
+          }
+          exact Hst0.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hst0.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hstate.
+    }
+    {
       inversion Hhandler; subst; clear Hhandler.
       exact Hstate.
     }
