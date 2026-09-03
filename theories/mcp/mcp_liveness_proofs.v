@@ -29148,6 +29148,22 @@ Section McpLivenessProofs.
     intros Hstep; inversion Hstep; subst; auto.
   Qed.
 
+  Lemma mcp_liveness_try_emit_pending_fallback_commit_preserves_mvba_invoked
+      (me : Validator) (s : SlotT) (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    try_emit_pending_fallback_commit
+      validators decrypt_share sign_fallback_entry sign_commit_entries
+      me s slot_state = (slot_state', sent) ->
+    mss_mvba_invoked slot_state' = mss_mvba_invoked slot_state.
+  Proof.
+    intros Hstep.
+    destruct
+      (mcp_liveness_try_emit_pending_fallback_commit_state_shape
+         me s slot_state Hstep)
+      as [-> | ->];
+      reflexivity.
+  Qed.
+
   Lemma mcp_liveness_honest_input_handler_slot_state_transition
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -63489,9 +63505,32 @@ Section McpLivenessProofs.
             mss_mvba_invoked (get_slot_state decision_slot st) = true /\
             slot_finalized decision_slot st = false)) eqn:Hguard.
       {
+        destruct
+          (try_emit_pending_fallback_commit
+             validators decrypt_share sign_fallback_entry sign_commit_entries
+             me decision_slot
+             (set_pending_mvba_decision mb
+                (get_slot_state decision_slot st)))
+          as [pending_state pending_sent] eqn:Hpending.
         inversion Hhandler; subst; clear Hhandler.
         left.
-        exact Hinvoked.
+        destruct (decide (target = decision_slot)) as [Heq | Hneq].
+        {
+          subst target.
+          rewrite mcp_liveness_get_put_slot_state_eq in Hinvoked.
+          rewrite
+            (mcp_liveness_try_emit_pending_fallback_commit_preserves_mvba_invoked
+               me decision_slot
+               (set_pending_mvba_decision mb
+                  (get_slot_state decision_slot st))
+               Hpending) in Hinvoked.
+          exact Hinvoked.
+        }
+        {
+          rewrite mcp_liveness_get_put_slot_state_neq in Hinvoked
+            by exact Hneq.
+          exact Hinvoked.
+        }
       }
       {
         inversion Hhandler; subst; clear Hhandler.
@@ -63881,8 +63920,31 @@ Section McpLivenessProofs.
             mss_mvba_invoked (get_slot_state decision_slot st) = true /\
             slot_finalized decision_slot st = false)) eqn:Hguard.
       {
+        destruct
+          (try_emit_pending_fallback_commit
+             validators decrypt_share sign_fallback_entry sign_commit_entries
+             me decision_slot
+             (set_pending_mvba_decision mb
+                (get_slot_state decision_slot st)))
+          as [pending_state pending_sent] eqn:Hpending.
         inversion Hhandler; subst; clear Hhandler.
-        exact Hinvoked.
+        destruct (decide (target = decision_slot)) as [Heq | Hneq].
+        {
+          subst target.
+          rewrite mcp_liveness_get_put_slot_state_eq.
+          rewrite
+            (mcp_liveness_try_emit_pending_fallback_commit_preserves_mvba_invoked
+               me decision_slot
+               (set_pending_mvba_decision mb
+                  (get_slot_state decision_slot st))
+               Hpending).
+          exact Hinvoked.
+        }
+        {
+          rewrite mcp_liveness_get_put_slot_state_neq
+            by exact Hneq.
+          exact Hinvoked.
+        }
       }
       {
         inversion Hhandler; subst; clear Hhandler.
@@ -64108,6 +64170,72 @@ Section McpLivenessProofs.
       inversion Heq.
   Qed.
 
+  Lemma mcp_liveness_retry_retained_finalization_no_mvba_output
+      (s : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (target : SlotT) (mb : MetaBlockT) :
+    retry_retained_finalization
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate s st =
+      (outs, st', sent) ->
+    ~ In (MOutputMvbaPropose target mb) outs.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hstep; inversion Hstep; subst; exact (fun H => H). }
+    destruct (slot_skipped s st); simpl.
+    { intros Hstep; inversion Hstep; subst; exact (fun H => H). }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [cert |] eqn:Hcert; simpl.
+    2: { intros Hstep; inversion Hstep; subst; exact (fun H => H). }
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st);
+      simpl.
+    {
+      intros Hstep.
+      eapply mcp_liveness_finalize_retained_certificate_no_mvba_output;
+        eauto.
+    }
+    { intros Hstep; inversion Hstep; subst; exact (fun H => H). }
+  Qed.
+
+  Lemma mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+      (me : Validator) (s : SlotT)
+      (initial_outputs : list McpOutputT) (st st' : McpLocalStateT)
+      (initial_sent sent : list (Validator * McpMessageT))
+      (outputs : list McpOutputT) (target : SlotT) (mb : MetaBlockT) :
+    continue_after_chunk_progress
+      validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me s (initial_outputs, st, initial_sent) = (outputs, st', sent) ->
+    In (MOutputMvbaPropose target mb) outputs ->
+    In (MOutputMvbaPropose target mb) initial_outputs.
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s st))
+      as [slot_state' fallback_sent].
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         s (put_slot_state s slot_state' st))
+      as [[recovery_outputs recovery_state] recovery_sent] eqn:Hretry.
+    intros Hstep Hin.
+    inversion Hstep; subst; clear Hstep.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    { exact Hin. }
+    exfalso.
+    eapply mcp_liveness_retry_retained_finalization_no_mvba_output;
+      eauto.
+  Qed.
+
   Lemma mcp_liveness_prefixed_finalize_no_mvba_output
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
@@ -64179,10 +64307,17 @@ Section McpLivenessProofs.
           (decidable.bool_decide
              (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
-            simpl in Hin; contradiction.
+          pose proof
+            (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+               me msg_slot []
+               (put_slot_state msg_slot
+                  (record_chunk
+                     (decidable.bool_decide (now <= slot_deadline msg_slot))
+                     chunk slot_state)
+                  st)
+               [] target mb_output Hhandler Hin) as Hin_initial.
+          simpl in Hin_initial.
+          contradiction.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
