@@ -12977,8 +12977,8 @@ Section McpReactiveLivenessProofs.
       tp_dst p = dst /\
       tp_body p =
         MMsgFallbackCommitVote
-          (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-             sign_fallback_entry sign_commit_entries
+          (mcp_liveness_fallback_commit_vote_for
+             decrypt_share sign_fallback_entry sign_commit_entries
              s (metablock_entries mb) sender) /\
       callback_start <= tp_sent_at p /\
       tp_sent_at p <= callback_deadline.
@@ -13147,8 +13147,8 @@ Section McpReactiveLivenessProofs.
     inversion Hhandler; subst st_after outputs sent; clear Hhandler.
     set
       (vote :=
-         (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-            sign_fallback_entry sign_commit_entries
+         (mcp_liveness_fallback_commit_vote_for
+            decrypt_share sign_fallback_entry sign_commit_entries
             s (metablock_entries mb) sender)).
     set (vote_msg := (MMsgFallbackCommitVote vote : McpMessageT)).
     assert
@@ -13272,8 +13272,8 @@ Section McpReactiveLivenessProofs.
       tp_dst p = receiver /\
       tp_body p =
         MMsgFallbackCommitVote
-          (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-             sign_fallback_entry sign_commit_entries
+          (mcp_liveness_fallback_commit_vote_for
+             decrypt_share sign_fallback_entry sign_commit_entries
              s (metablock_entries mb) sender) /\
       callback_start <= tp_sent_at p /\
       te_time ev <= delivery_cutoff.
@@ -13437,8 +13437,8 @@ Section McpReactiveLivenessProofs.
       tp_dst p = receiver /\
       tp_body p =
         MMsgFallbackCommitVote
-          (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-             sign_fallback_entry sign_commit_entries
+          (mcp_liveness_fallback_commit_vote_for
+             decrypt_share sign_fallback_entry sign_commit_entries
              s entries sender) /\
       callback_start <= tp_sent_at p.
 
@@ -13852,8 +13852,8 @@ Section McpReactiveLivenessProofs.
     set (entries := metablock_entries mb).
     set
       (incoming :=
-         mcp_liveness_fallback_commit_vote_for (Share:=Share)
-           sign_fallback_entry sign_commit_entries
+         mcp_liveness_fallback_commit_vote_for
+           decrypt_share sign_fallback_entry sign_commit_entries
            s entries latest_sender).
     assert
       (Havailable :
@@ -13899,16 +13899,16 @@ Section McpReactiveLivenessProofs.
         subst v.
         assert
           (Hvote_eq :
-            mcp_liveness_fallback_commit_vote_for (Share:=Share)
-              sign_fallback_entry sign_commit_entries
+            mcp_liveness_fallback_commit_vote_for
+              decrypt_share sign_fallback_entry sign_commit_entries
               s entries latest_sender = incoming).
         {
           subst incoming entries.
           congruence.
         }
         exists
-          (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-             sign_fallback_entry sign_commit_entries
+          (mcp_liveness_fallback_commit_vote_for
+             decrypt_share sign_fallback_entry sign_commit_entries
              s entries latest_sender).
         split.
         {
@@ -13937,8 +13937,8 @@ Section McpReactiveLivenessProofs.
           (Hvalid_v :
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries v
-              (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-                 sign_fallback_entry sign_commit_entries
+              (mcp_liveness_fallback_commit_vote_for
+                 decrypt_share sign_fallback_entry sign_commit_entries
                  s entries v) = true).
         {
           apply mcp_liveness_fallback_commit_vote_for_valid.
@@ -13964,8 +13964,8 @@ Section McpReactiveLivenessProofs.
           (Hpresent_v :
             mcp_liveness_fallback_commit_vote_present
               s
-              (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-                 sign_fallback_entry sign_commit_entries
+              (mcp_liveness_fallback_commit_vote_for
+                 decrypt_share sign_fallback_entry sign_commit_entries
                  s entries v)
               st_before).
         {
@@ -13975,8 +13975,8 @@ Section McpReactiveLivenessProofs.
                (new_packets:=new_packets_v) ev ev_open
                (ev_later:=latest)
                (vote:=
-                  mcp_liveness_fallback_commit_vote_for (Share:=Share)
-                    sign_fallback_entry sign_commit_entries
+                  mcp_liveness_fallback_commit_vote_for
+                    decrypt_share sign_fallback_entry sign_commit_entries
                     s entries v)
                (bound:=delivery_cutoff) (pre_later:=pre)
                (post_later:=post)
@@ -14018,8 +14018,8 @@ Section McpReactiveLivenessProofs.
           }
         }
         exists
-          (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-             sign_fallback_entry sign_commit_entries
+          (mcp_liveness_fallback_commit_vote_for
+             decrypt_share sign_fallback_entry sign_commit_entries
              s entries v).
         split.
         {
@@ -14075,8 +14075,8 @@ Section McpReactiveLivenessProofs.
            try_fallback_metablock
            (local_clock (tp_dst p) (te_time latest))
            (tp_dst p) (tp_src p)
-           (mcp_liveness_fallback_commit_vote_for (Share:=Share)
-              sign_fallback_entry sign_commit_entries
+           (mcp_liveness_fallback_commit_vote_for
+              decrypt_share sign_fallback_entry sign_commit_entries
               s (metablock_entries mb) latest_sender)
            st_before (st':=st_after)
            (outs:=outputs) (sent:=sent)).
