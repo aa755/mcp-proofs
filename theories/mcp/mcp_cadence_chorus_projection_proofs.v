@@ -254,6 +254,7 @@ Section McpCadenceChorusProjectionProofs.
       (Share:=Share) (Sig:=Sig)
       (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me opened st.
 
@@ -265,6 +266,7 @@ Section McpCadenceChorusProjectionProofs.
       (Share:=Share) (Sig:=Sig)
       (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me prefix_limit scheduled_slots st.
@@ -332,6 +334,7 @@ Section McpCadenceChorusProjectionProofs.
              valid_fast_commit_certificate retained)
           eqn:Hvalid.
         {
+          unfold finalize_retained_certificate_and_release in Hhandler.
           destruct
             (@finalize_retained_certificate
                Validator Payload Root Chunk MerkleProof Share Sig
@@ -2139,6 +2142,20 @@ Section McpCadenceChorusProjectionProofs.
     destruct cert; reflexivity.
   Qed.
 
+  Lemma retained_share_release_message_has_certificate_slot
+      (me : Validator)
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Share Sig FastCommitCert) :
+    @mcp_message_slot
+      Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      (@retained_share_release_message
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         decrypt_share me cert) =
+      retained_finalization_slot cert.
+  Proof.
+    destruct cert; reflexivity.
+  Qed.
+
   Lemma finalize_retained_certificate_sent
       (cert : @RetainedFinalizationCertificate
                 Validator Root Share Sig FastCommitCert)
@@ -2277,6 +2294,40 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_finalize_retained_certificate_and_release_other_projects
+      (me : Validator)
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Share Sig FastCommitCert)
+      (source target source' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_number (retained_finalization_slot cert) <>
+      slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    finalize_retained_certificate_and_release
+      validators decrypt_share recover_proposals me cert source =
+      (outputs, source', sent) ->
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hnumber Hprojects Hfinal.
+    unfold finalize_retained_certificate_and_release in Hfinal.
+    destruct
+      (finalize_retained_certificate
+         validators recover_proposals cert source)
+      as [[raw_outputs raw_state] raw_sent] eqn:Hraw.
+    inversion Hfinal; subst; clear Hfinal.
+    eapply cadence_finalize_retained_certificate_other_projects.
+    {
+      exact Hnumber.
+    }
+    {
+      exact Hprojects.
+    }
+    {
+      exact Hraw.
+    }
+  Qed.
+
   Lemma cadence_open_chorus_slot_watched_projects
       (me : Validator) (source target source' target' : McpLocalStateT)
       source_outputs target_outputs
@@ -2339,6 +2390,7 @@ Section McpCadenceChorusProjectionProofs.
              valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
+          unfold finalize_retained_certificate_and_release in Hsource, Htarget.
           destruct
             (finalize_retained_certificate
                validators recover_proposals cert
@@ -2378,6 +2430,23 @@ Section McpCadenceChorusProjectionProofs.
             rewrite retained_finalization_message_has_certificate_slot.
             exact Hcert_slot.
           }
+          assert
+            (Hsent_release_filtered :
+              mcp_sent_for_slot watched_slot
+                (final_source_sent ++
+                 broadcast validators
+                   (retained_share_release_message decrypt_share me cert)) =
+              final_target_sent ++
+              broadcast validators
+                (retained_share_release_message decrypt_share me cert)).
+          {
+            rewrite mcp_sent_for_slot_app.
+            rewrite Hsent_filtered.
+            f_equal.
+            apply mcp_sent_for_slot_broadcast_same.
+            rewrite retained_share_release_message_has_certificate_slot.
+            exact Hcert_slot.
+          }
           inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
           split.
           {
@@ -2388,7 +2457,7 @@ Section McpCadenceChorusProjectionProofs.
           }
           split.
           {
-            exact Hsent_filtered.
+            exact Hsent_release_filtered.
           }
           split.
           {
@@ -2498,6 +2567,7 @@ Section McpCadenceChorusProjectionProofs.
              valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
+          unfold finalize_retained_certificate_and_release in Hsource.
           destruct
             (finalize_retained_certificate
                validators recover_proposals cert
@@ -2522,9 +2592,20 @@ Section McpCadenceChorusProjectionProofs.
           split.
           {
             rewrite (finalize_retained_certificate_sent Hfinal).
-            apply mcp_sent_for_slot_broadcast_other.
-            rewrite retained_finalization_message_has_certificate_slot.
-            congruence.
+            rewrite mcp_sent_for_slot_app.
+            rewrite mcp_sent_for_slot_broadcast_other.
+            2: {
+              rewrite retained_finalization_message_has_certificate_slot.
+              congruence.
+            }
+            rewrite mcp_sent_for_slot_broadcast_other.
+            {
+              reflexivity.
+            }
+            {
+              rewrite retained_share_release_message_has_certificate_slot.
+              congruence.
+            }
           }
           split.
           {
@@ -11795,6 +11876,27 @@ Section McpCadenceChorusProjectionProofs.
     exact Hslot.
   Qed.
 
+  Lemma retained_finalization_release_messages_for_slot
+      (me : Validator)
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Share Sig FastCommitCert) :
+    mcp_sent_messages_for_slot
+      (retained_finalization_slot cert)
+      (broadcast validators (retained_finalization_message cert) ++
+       broadcast validators
+         (retained_share_release_message decrypt_share me cert)).
+  Proof.
+    apply mcp_sent_messages_for_slot_app.
+    {
+      apply mcp_sent_messages_for_slot_broadcast.
+      destruct cert; reflexivity.
+    }
+    {
+      apply mcp_sent_messages_for_slot_broadcast.
+      destruct cert; reflexivity.
+    }
+  Qed.
+
   Lemma mcp_sent_for_slot_other_from_uniform
       (s : SlotT) (sent : list (Validator * McpMessageT)) :
     s <> watched_slot ->
@@ -12349,8 +12451,11 @@ Section McpCadenceChorusProjectionProofs.
                   (commit_vote_slot vote)
                   (commit_vote_entries vote) fast_cert = true)).
           -- inversion Hhandler; subst sent.
-             apply mcp_sent_messages_for_slot_broadcast.
-             reflexivity.
+             exact
+               (retained_finalization_release_messages_for_slot me
+                  (RetainedFastCommitCertificate
+                     (commit_vote_slot vote)
+                     (commit_vote_entries vote) fast_cert)).
           -- inversion Hhandler; subst sent.
              apply mcp_sent_messages_for_slot_nil.
         * inversion Hhandler; subst sent.
@@ -12365,8 +12470,9 @@ Section McpCadenceChorusProjectionProofs.
       + destruct (active_participating s source) eqn:Hactive.
         {
           inversion Hhandler; subst sent.
-          apply mcp_sent_messages_for_slot_broadcast.
-          reflexivity.
+          exact
+            (retained_finalization_release_messages_for_slot me
+               (RetainedFastCommitCertificate s entries cert)).
         }
         {
           inversion Hhandler; subst sent.
@@ -12425,8 +12531,11 @@ Section McpCadenceChorusProjectionProofs.
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert).
           -- inversion Hhandler; subst sent.
-             apply mcp_sent_messages_for_slot_broadcast.
-             reflexivity.
+             exact
+               (retained_finalization_release_messages_for_slot me
+                  (RetainedFallbackCommitCertificate
+                     (fallback_commit_vote_slot vote)
+                     (fallback_commit_vote_entries vote) fallback_cert)).
           -- inversion Hhandler; subst sent.
              apply mcp_sent_messages_for_slot_nil.
         * inversion Hhandler; subst sent.
@@ -12443,8 +12552,9 @@ Section McpCadenceChorusProjectionProofs.
       + destruct (active_participating s source) eqn:Hactive.
         {
           inversion Hhandler; subst sent.
-          apply mcp_sent_messages_for_slot_broadcast.
-          reflexivity.
+          exact
+            (retained_finalization_release_messages_for_slot me
+               (RetainedFallbackCommitCertificate s entries cert)).
         }
         {
           inversion Hhandler; subst sent.
@@ -12763,7 +12873,8 @@ Section McpCadenceChorusProjectionProofs.
                   (commit_vote_entries vote) fast_cert = true)).
           -- inversion Hhandler; subst source'; clear Hhandler.
              eapply
-               (cadence_finalize_retained_certificate_other_projects
+               (cadence_finalize_retained_certificate_and_release_other_projects
+                  (me:=me)
                   (cert:=
                      RetainedFastCommitCertificate
                        (commit_vote_slot vote)
@@ -12821,7 +12932,8 @@ Section McpCadenceChorusProjectionProofs.
       + destruct (active_participating s source) eqn:Hactive.
         {
           eapply
-            (cadence_finalize_retained_certificate_other_projects
+            (cadence_finalize_retained_certificate_and_release_other_projects
+               (me:=me)
                (cert:=RetainedFastCommitCertificate s entries cert)
                (source:=
                   remember_finalization_certificate
@@ -12932,7 +13044,8 @@ Section McpCadenceChorusProjectionProofs.
                (fallback_commit_vote_slot vote)
                (fallback_commit_vote_entries vote) fallback_cert).
           -- eapply
-               (cadence_finalize_retained_certificate_other_projects
+               (cadence_finalize_retained_certificate_and_release_other_projects
+                  (me:=me)
                   (cert:=
                      RetainedFallbackCommitCertificate
                        (fallback_commit_vote_slot vote)
@@ -12995,7 +13108,8 @@ Section McpCadenceChorusProjectionProofs.
       + destruct (active_participating s source) eqn:Hactive.
         {
           eapply
-            (cadence_finalize_retained_certificate_other_projects
+            (cadence_finalize_retained_certificate_and_release_other_projects
+               (me:=me)
                (cert:=RetainedFallbackCommitCertificate s entries cert)
                (source:=
                   remember_finalization_certificate
@@ -17480,6 +17594,7 @@ Section McpCadenceChorusProjectionProofs.
              valid_fast_commit_certificate cert)
           eqn:Hvalid.
         {
+          unfold finalize_retained_certificate_and_release in Hopen.
           destruct
             (finalize_retained_certificate
                validators recover_proposals cert
