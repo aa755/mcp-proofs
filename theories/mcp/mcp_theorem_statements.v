@@ -1450,27 +1450,30 @@ Section McpTheoremStatements.
   Definition mcp_mvba_fallback_chunk_causality_for_slot
       (GST network_delay : nat)
       (tr : list McpEventT) (watched_slot : SlotT) : Prop :=
-    forall callback sender mb cert proposer entry votes dst,
+    forall callback sender mb cert,
       In callback tr ->
       @event_input McpTimedParamsT
         sender (MInputMvbaDecision watched_slot mb cert) callback ->
       valid_mvba_input mb = true ->
-      In (proposer, EvidenceFallbackQC entry votes)
-        (metablock_evidence mb) ->
-      In dst validators ->
-      exists source_event source_packet chunk,
-        In source_event tr /\
-        te_time source_event <= te_time callback /\
-        In source_packet
-          (@event_sent_packets McpTimedParamsT source_event) /\
-        honest_node (tp_sender source_packet) /\
-        tp_dst source_packet = dst /\
-        tp_body source_packet = MMsgChunk chunk /\
-        valid_chunk_message chunk = true /\
-        chunk_matches_entry_for_recipient entry dst chunk = true /\
-        reliable_delivery_deadline
-          GST network_delay (tp_sent_at source_packet) <=
-        te_time callback.
+      length (metablock_evidence mb) <= length validators /\
+      forall proposer entry votes dst,
+        In (proposer, EvidenceFallbackQC entry votes)
+          (metablock_evidence mb) ->
+        In dst validators ->
+        exists source_event source_packet chunk,
+          In source_event tr /\
+          te_time source_event <= te_time callback /\
+          In source_packet
+            (@event_sent_packets McpTimedParamsT source_event) /\
+          honest_node (tp_sender source_packet) /\
+          tp_dst source_packet = dst /\
+          tp_body source_packet = MMsgChunk chunk /\
+          mcp_message_slot (tp_body source_packet) = watched_slot /\
+          valid_chunk_message chunk = true /\
+          chunk_matches_entry_for_recipient entry dst chunk = true /\
+          reliable_delivery_deadline
+            GST network_delay (tp_sent_at source_packet) <=
+          te_time callback.
 
   (**
     A fast commit vote is usable for committing [entries] in slot [s] when the
