@@ -490,6 +490,15 @@ Section McpCadenceChorusProjection.
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert st).
 
+  Definition watched_finalization_certificates
+      (st : McpLocalState) : list (@RetainedFinalizationCertificate
+                                     Validator Root Share Sig FastCommitCert) :=
+    List.filter
+      (fun cert =>
+         bool_decide (retained_finalization_slot cert = watched_slot))
+      (@mls_finalization_certificates
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert st).
+
   (**
     The part of an honest Chorus state that can affect the watched instance.
     Logs and other slots are excluded: opening a scheduled prefix deliberately
@@ -519,11 +528,9 @@ Section McpCadenceChorusProjection.
       List.Forall
         (fun proposal => proposal_slot proposal = watched_slot)
         (mls_pending_proposals target);
-    cadence_projected_finalization_certificate :
-      finalization_certificate_for
-        watched_slot (mls_finalization_certificates source) =
-      finalization_certificate_for
-        watched_slot (mls_finalization_certificates target);
+    cadence_projected_finalization_certificates :
+      watched_finalization_certificates source =
+      watched_finalization_certificates target;
   }.
 
   (** Source and target node states agree on the watched honest instance. *)
