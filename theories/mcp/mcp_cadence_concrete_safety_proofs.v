@@ -14900,38 +14900,56 @@ Section CadenceConcreteSafety.
   Proof.
     intro Hopen.
     unfold cadence_open_chorus_slot in Hopen.
-    destruct (slot_opened s chorus || slot_resolved s chorus).
+    destruct (slot_opened s chorus || slot_resolved s chorus) eqn:Hresolved.
     {
       inversion Hopen; subst outputs.
       constructor.
     }
-    set (opened := open_slot_and_skip_lower s chorus) in *.
+    unfold honest_open_slot_handler in Hopen.
+    rewrite Hresolved in Hopen.
     destruct
-      (finalization_certificate_for
-         s (mls_finalization_certificates opened))
-      as [retained|] eqn:Hretained.
+      (ready_finalization_certificate_for
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate s
+        (open_slot_and_skip_lower s chorus)
+        (mls_finalization_certificates (open_slot_and_skip_lower s chorus)))
+      as [retained |] eqn:Hretained.
     {
       destruct
         (retained_finalization_certificate_valid
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_commit_vote
-           cadence_valid_fast_commit_certificate retained).
+           cadence_valid_fast_commit_certificate retained) eqn:Hvalid.
       {
         destruct
-          (finalize_retained_certificate (MvbaCert := MvbaCert)
-             validators recover_proposals retained opened)
-          as [[retained_outputs retained_state] retained_sent]
-          eqn:Hfinalize.
-        inversion Hopen; subst outputs.
-        constructor.
+          (retained_finalization_recovery_ready
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote
+            cadence_valid_fast_commit_certificate retained
+            (open_slot_and_skip_lower s chorus)) eqn:Hready.
         {
+          destruct
+            (finalize_retained_certificate (MvbaCert := MvbaCert)
+              validators recover_proposals retained
+              (open_slot_and_skip_lower s chorus))
+            as [[retained_outputs retained_state] retained_sent]
+            eqn:Hfinalize.
+          inversion Hopen; subst outputs.
           constructor.
+          {
+            constructor.
+          }
+          {
+            eapply
+              cadence_finalize_retained_certificate_outputs_signatures_safe.
+            exact Hfinalize.
+          }
         }
         {
-          eapply
-            cadence_finalize_retained_certificate_outputs_signatures_safe.
-          exact Hfinalize.
+          inversion Hopen; subst outputs.
+          repeat constructor.
         }
       }
       {
