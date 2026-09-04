@@ -3113,10 +3113,27 @@ Section CadenceConcreteSafety.
                 eapply cadence_fallback_commit_assigned_chunks_in; eauto.
               }
             }
+            assert
+              (Hselected_for_slot_safe :
+                Forall
+                  (fun chunk =>
+                    @ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+                      (cadence_safe_signature_relation
+                        (cadence_concrete_signature_safe tr t))
+                      chunk chunk)
+                  (chunks_for_slot s selected)).
+            {
+              apply Forall_forall.
+              intros chunk Hchunk.
+              apply List.filter_In in Hchunk as [Hchunk _].
+              apply Forall_forall with (x := chunk) in Hselected_safe;
+                assumption.
+            }
             exact
               (cadence_chunk_broadcasts_signatures_safe
-                (tr := tr) (t := t) (chunks := selected)
-                Hselected_safe dst msg Hin).
+                (tr := tr) (t := t)
+                (chunks := chunks_for_slot s selected)
+                Hselected_for_slot_safe dst msg Hin).
           }
           {
             unfold broadcast in Hin.
@@ -21177,7 +21194,9 @@ Section CadenceConcreteSafety.
         intro Hin.
         apply List.in_app_iff in Hin as [Hin | Hin].
         {
-          exact (cadence_chunk_broadcasts_send_no_commit_vote chunks dst vote Hin).
+          exact
+            (cadence_chunk_broadcasts_send_no_commit_vote
+               (chunks_for_slot s chunks) dst vote Hin).
         }
         eapply
           (cadence_broadcast_sends_no_commit_vote
@@ -21951,7 +21970,7 @@ Section CadenceConcreteSafety.
         {
           exact
             (cadence_chunk_broadcasts_send_no_fallback_vote
-              chunks dst vote Hin).
+              (chunks_for_slot s chunks) dst vote Hin).
         }
         eapply
           (cadence_broadcast_sends_no_fallback_vote
@@ -23890,7 +23909,10 @@ Section CadenceConcreteSafety.
     apply List.in_app_iff in Hin as [Hin | Hin].
     {
       left.
-      induction chunks as [|chunk rest IH]; simpl [chunk_broadcasts] in Hin.
+      remember (chunks_for_slot s chunks) as filtered_chunks.
+      clear Heqfiltered_chunks.
+      induction filtered_chunks as [|chunk rest IH];
+        simpl [chunk_broadcasts] in Hin.
       {
         contradiction.
       }
