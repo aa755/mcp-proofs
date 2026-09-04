@@ -4338,9 +4338,10 @@ Section McpLivenessProofs.
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ByzantineData st_before) = []) in Htimer_empty.
       cbn [McpTimedParamsT McpTimedParams McpTimedProtocolParams
-        mcp_input_handler honest_input_handler
+        mcp_input_handler honest_input_handler honest_open_slot_handler
         mcp_input_timer_commands honest_input_timer_commands]
         in Hhandler, Htimer_empty.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st_before || slot_resolved s st_before)
         eqn:Hguard.
       {
@@ -4381,15 +4382,22 @@ Section McpLivenessProofs.
            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            ByzantineData st_before)
         in Htimer_commands by (symmetry; exact Hstate_before).
-      cbn in Hhandler, Htimer_commands.
+      cbn [honest_open_slot_handler] in Hhandler, Htimer_commands.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st_before || slot_resolved s st_before)
         eqn:Hguard.
       {
         inversion Hhandler; subst; clear Hhandler.
+        unfold honest_open_slot_handler in H0.
+        rewrite Hguard in H0.
+        inversion H0; subst; clear H0.
         simpl in Hopened.
         contradiction.
       }
-      inversion Hhandler; subst; clear Hhandler.
+      cbn [mcp_input_timer_commands honest_input_timer_commands]
+        in Htimer_commands.
+      rewrite Hguard in Htimer_commands.
+      subst timer_commands.
       unfold mcp_slot_phase_timers_scheduled.
       unfold mcp_timer_deadline.
       repeat split.
@@ -4879,6 +4887,7 @@ Section McpLivenessProofs.
     simpl in Hopened_output.
     destruct Hopened_output as [_ Hopened_output].
     cbn in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened s st_before) eqn:Hopened_state.
     {
       inversion Hhandler; subst; clear Hhandler.
@@ -4898,6 +4907,7 @@ Section McpLivenessProofs.
     }
     split.
     {
+      unfold honest_open_slot_handler.
       rewrite Hopened_state, Hresolved_state.
       exact Hhandler.
     }
@@ -4996,6 +5006,7 @@ Section McpLivenessProofs.
            ByzantineData st_before)
         in Hhandler by (symmetry; exact Hstate_before).
       cbn in Hhandler.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st_before) eqn:Hopened_state.
       {
         inversion Hhandler; subst; clear Hhandler.
@@ -5057,6 +5068,7 @@ Section McpLivenessProofs.
            ByzantineData st_before)
         in Hhandler by (symmetry; exact Hstate_before).
       cbn in Hhandler.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st_before) eqn:Hopened_state.
       {
         inversion Hhandler; subst; clear Hhandler.
