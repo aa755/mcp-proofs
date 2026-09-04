@@ -965,7 +965,10 @@ Section McpPendingProofs.
     destruct (slot_skipped s st); simpl.
     { intros Hhandler Hnodup. inversion Hhandler; subst. exact Hnodup. }
     destruct
-      (finalization_certificate_for s (mls_finalization_certificates st))
+      (ready_finalization_certificate_for
+         validators sign_fallback_entry sign_commit_entries valid_commit_vote
+         valid_fast_commit_certificate
+         s st (mls_finalization_certificates st))
       as [cert|]; simpl.
     { destruct
         (retained_finalization_recovery_ready
@@ -1073,8 +1076,10 @@ Section McpPendingProofs.
       {
         set (opened := open_slot_and_skip_lower s st).
         destruct
-          (finalization_certificate_for
-             s (mls_finalization_certificates opened))
+          (ready_finalization_certificate_for
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate
+             s opened (mls_finalization_certificates opened))
           as [retained |] eqn:Hretained.
         {
           destruct
