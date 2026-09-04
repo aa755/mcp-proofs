@@ -1406,6 +1406,7 @@ Section CadenceConcreteSafety.
       | vote
       | vote
       | s entries cert
+      | recovery_certificate recovery_chunks
       | s mb cert
       | original_src buffered];
       simpl; try exact Hmessage.
@@ -2554,6 +2555,72 @@ Section CadenceConcreteSafety.
     reflexivity.
   Qed.
 
+  Lemma cadence_set_pending_mvba_decision_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (mb : MetaBlockT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    cadence_slot_state_signatures_safe tr t
+      (set_pending_mvba_decision mb slot_state).
+  Proof.
+    unfold cadence_slot_state_signatures_safe, set_pending_mvba_decision.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_clear_pending_mvba_decision_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    cadence_slot_state_signatures_safe tr t
+      (clear_pending_mvba_decision slot_state).
+  Proof.
+    unfold cadence_slot_state_signatures_safe, clear_pending_mvba_decision.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_try_emit_pending_fallback_commit_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    cadence_slot_state_signatures_safe tr t
+      (fst
+        (try_emit_pending_fallback_commit
+           (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+           validators decrypt_share cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries me s slot_state)).
+  Proof.
+    intros Hsafe.
+    unfold try_emit_pending_fallback_commit.
+    destruct (mss_pending_mvba_decision slot_state) as [mb|].
+    {
+      case_bool_decide.
+      {
+        destruct
+          (fallback_commit_assigned_chunks
+             me (metablock_evidence mb) (mss_chunks slot_state)); simpl.
+        {
+          apply cadence_clear_pending_mvba_decision_preserves_signatures_safe.
+          exact Hsafe.
+        }
+        {
+          exact Hsafe.
+        }
+      }
+      {
+        exact Hsafe.
+      }
+    }
+    {
+      exact Hsafe.
+    }
+  Qed.
+
   Lemma cadence_honest_input_handler_preserves_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
@@ -2596,6 +2663,7 @@ Section CadenceConcreteSafety.
       }
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st || slot_resolved s st) eqn:Hresolved.
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -2604,8 +2672,13 @@ Section CadenceConcreteSafety.
       {
         remember (open_slot_and_skip_lower s st) as opened_state.
         destruct
-          (finalization_certificate_for
-             s (mls_finalization_certificates opened_state))
+          (ready_finalization_certificate_for
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
+             cadence_valid_fast_commit_certificate
+             s opened_state
+             (mls_finalization_certificates opened_state))
           as [cert|] eqn:Hcert.
         {
           destruct
@@ -2617,17 +2690,32 @@ Section CadenceConcreteSafety.
             eqn:Hvalid.
           {
             destruct
-              (finalize_retained_certificate (MvbaCert := MvbaCert)
-                 validators recover_proposals cert opened_state)
-              as [[final_outputs final_state] final_sent]
-              eqn:Hfinalize.
-            inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            eapply
-              cadence_finalize_retained_certificate_preserves_signatures_safe.
+              (retained_finalization_recovery_ready
+                 validators cadence_validator_sign_fallback_entry
+                 cadence_validator_sign_commit_entries
+                 cadence_valid_commit_vote
+                 cadence_valid_fast_commit_certificate cert opened_state)
+              eqn:Hready.
             {
-              exact Hfinalize.
+              destruct
+                (finalize_retained_certificate (MvbaCert := MvbaCert)
+                   validators recover_proposals cert opened_state)
+                as [[final_outputs final_state] final_sent]
+                eqn:Hfinalize.
+              inversion Hhandler; subst outputs st' sent; clear Hhandler.
+              eapply
+                cadence_finalize_retained_certificate_preserves_signatures_safe.
+              {
+                exact Hfinalize.
+              }
+              {
+                subst opened_state.
+                apply cadence_open_slot_and_skip_lower_preserves_signatures_safe.
+                exact Hsafe.
+              }
             }
             {
+              inversion Hhandler; subst outputs st' sent; clear Hhandler.
               subst opened_state.
               apply cadence_open_slot_and_skip_lower_preserves_signatures_safe.
               exact Hsafe.
@@ -2652,7 +2740,16 @@ Section CadenceConcreteSafety.
       case_bool_decide.
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        exact Hsafe.
+        apply cadence_put_slot_state_signatures_safe.
+        {
+          exact Hsafe.
+        }
+        {
+          apply cadence_try_emit_pending_fallback_commit_preserves_signatures_safe.
+          apply cadence_set_pending_mvba_decision_preserves_signatures_safe.
+          apply cadence_get_slot_state_signatures_safe.
+          exact Hsafe.
+        }
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
