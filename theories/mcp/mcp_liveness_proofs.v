@@ -96335,6 +96335,7 @@ Section McpLivenessProofs.
              (sign_fallback_entry sender (fallback_commit_marker sender s))
              (sign_commit_entries sender s (metablock_entries mb))
              (decrypt_share sender s)) /\
+      tp_sent_at p = te_time ev /\
       mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s <=
         tp_sent_at p /\
       tp_sent_at p <=
@@ -96350,6 +96351,7 @@ Section McpLivenessProofs.
           tp_src chunk_packet = sender /\
           tp_dst chunk_packet = dst /\
           tp_body chunk_packet = MMsgChunk chunk /\
+          mcp_message_slot (tp_body chunk_packet) = s /\
           valid_chunk_message chunk = true /\
           chunk_matches_entry_for_recipient entry sender chunk = true /\
           tp_sent_at chunk_packet = te_time ev.
@@ -96738,6 +96740,9 @@ Section McpLivenessProofs.
       exact Hbody.
     }
     {
+      exact Hsent_at.
+    }
+    {
       rewrite Hsent_at.
       exact Hev_lower.
     }
@@ -96803,7 +96808,38 @@ Section McpLivenessProofs.
         exact Hchunk_packet_in.
       }
       exists chunk, chunk_packet.
-      repeat split; assumption.
+      repeat split; try assumption.
+      assert (Hentry_slot : entry_slot entry = s).
+      {
+        destruct
+          (Hchunk_sources proposer entry votes sender Hevidence
+             (validators_all sender))
+          as [source_event [source_packet [source_chunk
+            [_Hsource_event_in [_Hsource_time
+              [_Hsource_packet_in [_Hsource_honest
+                [_Hsource_dst [Hsource_body [Hsource_slot
+                  [_Hsource_valid [Hsource_matches _Hsource_deadline]]]]]]]]]]]].
+        unfold chunk_matches_entry_for_recipient in Hsource_matches.
+        rewrite Hroot in Hsource_matches.
+        apply decidable.bool_decide_eq_true_1 in Hsource_matches.
+        destruct Hsource_matches as
+          [_Hsource_recipient [Hsource_entry_slot
+            [_Hsource_proposer _Hsource_root]]].
+        rewrite Hsource_body in Hsource_slot.
+        simpl in Hsource_slot.
+        rewrite <- Hsource_entry_slot.
+        exact Hsource_slot.
+      }
+      rewrite Hchunk_body.
+      simpl.
+      unfold chunk_matches_entry_for_recipient in Hchunk_matches.
+      rewrite Hroot in Hchunk_matches.
+      apply decidable.bool_decide_eq_true_1 in Hchunk_matches.
+      destruct Hchunk_matches as
+        [_Hchunk_recipient [Hchunk_entry_slot
+          [_Hchunk_proposer _Hchunk_root]]].
+      rewrite Hchunk_entry_slot.
+      exact Hentry_slot.
     }
   Qed.
 
@@ -98443,6 +98479,7 @@ Section McpLivenessProofs.
     destruct Hcallback as [Hsrc Hcallback].
     destruct Hcallback as [Hdst Hcallback].
     destruct Hcallback as [Hbody Hcallback].
+    destruct Hcallback as [_Hvote_sent_at Hcallback].
     destruct Hcallback as [Hsent_lower Hcallback].
     destruct Hcallback as [Hsent_upper _Hchunk_packets].
     assert (Hpost_gst : GST <= tp_sent_at p).
@@ -98537,6 +98574,214 @@ Section McpLivenessProofs.
       exact Hbody.
     }
     split.
+    {
+      rewrite <- Hsent_at_same.
+      exact Hsent_lower.
+    }
+    {
+      eapply PeanoNat.Nat.le_trans; eauto.
+    }
+  Qed.
+
+  Lemma mcp_liveness_common_decision_fallback_chunk_delivered
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver sender proposer : Validator)
+      (mb : MetaBlockT) (entry : EntryT) (votes : list SignedEntry)
+      (root : Root) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
+    mcp_mvba_fallback_chunk_causality_for_slot
+      GST network_delta tr s ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest receiver ->
+    In receiver validators ->
+    ~ mcp_slot_completed_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        receiver (slot_number s) ->
+    honest_node node_is_honest sender ->
+    In (proposer, EvidenceFallbackQC entry votes)
+      (metablock_evidence mb) ->
+    entry_root entry = Some root ->
+    mcp_mvba_common_decision_between
+      tr
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      (mcp_liveness_mvba_callback_deadline
+         conductor_open_lag timer_lag mvba_latency s)
+      s mb ->
+    exists p chunk deliver_ev outputs new_packets,
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver McpTimedParamsT p outputs new_packets /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = receiver /\
+      tp_body p = MMsgChunk chunk /\
+      valid_chunk_message chunk = true /\
+      chunk_matches_entry_for_recipient entry sender chunk = true /\
+      mcp_liveness_mvba_proposal_cutoff
+        conductor_open_lag timer_lag s <= tp_sent_at p /\
+      te_time deliver_ev <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
+    intros Hexec Henv Hcausal Hchunk_causality Hin Helig
+      Hreceiver_honest Hreceiver_in Hreceiver_unresolved Hsender_honest
+      Hevidence Hroot Hcommon.
+    destruct Hcommon as [Hvalid_mb [Hslot_mb [Hcallbacks _Hagreement]]].
+    assert
+      (Hparticipating :
+        mcp_mvba_participating_by_time
+          tr
+          (mcp_liveness_mvba_proposal_cutoff
+             conductor_open_lag timer_lag s)
+          sender s).
+    {
+      eapply
+        (mcp_liveness_all_honest_participate_at_cutoff
+           (s:=s) (receiver:=receiver) (participant:=sender)); eauto.
+    }
+    assert
+      (Hproposed :
+        mcp_mvba_valid_proposal_by_time
+          tr
+          (mcp_liveness_mvba_proposal_cutoff
+             conductor_open_lag timer_lag s)
+          sender s).
+    {
+      eapply
+        (mcp_liveness_all_participating_honest_propose_by_cutoff
+           (s:=s) (receiver:=receiver)); eauto.
+    }
+    destruct (Hcallbacks sender Hsender_honest Hparticipating)
+      as [cert [Hvalid_cert Hdecision]].
+    destruct
+      (mcp_liveness_mvba_callback_broadcasts_fallback_commit_vote
+         (s:=s) (receiver:=receiver) (sender:=sender) receiver
+         (mb:=mb) (cert:=cert)
+         Hexec Henv Hchunk_causality Hin Helig
+         Hreceiver_honest Hreceiver_in
+         Hreceiver_unresolved Hsender_honest Hreceiver_in Hproposed
+         Hvalid_mb Hslot_mb Hvalid_cert Hdecision)
+      as [vote_packet [callback_ev Hcallback]].
+    destruct Hcallback as [Hcallback_in Hcallback].
+    destruct Hcallback as [_Hvote_sent Hcallback].
+    destruct Hcallback as [_Hvote_packet_event Hcallback].
+    destruct Hcallback as [_Hvote_sender Hcallback].
+    destruct Hcallback as [_Hvote_src Hcallback].
+    destruct Hcallback as [_Hvote_dst Hcallback].
+    destruct Hcallback as [_Hvote_body Hcallback].
+    destruct Hcallback as [_Hvote_sent_at Hcallback].
+    destruct Hcallback as [_Hvote_sent_lower Hcallback].
+    destruct Hcallback as [_Hvote_sent_upper Hchunk_packets].
+    destruct (Hchunk_packets proposer entry votes root Hevidence Hroot)
+      as [chunk [p [Hp_callback [Hsender [Hsrc [Hdst [Hbody
+        [Hslot [Hvalid [Hmatches Hsent_at]]]]]]]]]].
+    assert (Hsent : sent_in_trace p tr).
+    {
+      unfold sent_in_trace.
+      exists callback_ev.
+      split; assumption.
+    }
+    assert
+      (Hsent_lower :
+        mcp_liveness_mvba_proposal_cutoff
+          conductor_open_lag timer_lag s <= tp_sent_at p).
+    {
+      rewrite Hsent_at.
+      rewrite <- _Hvote_sent_at.
+      exact _Hvote_sent_lower.
+    }
+    assert (Hpost_gst : GST <= tp_sent_at p).
+    {
+      unfold mcp_liveness_mvba_proposal_cutoff in Hsent_lower.
+      unfold mcp_liveness_slot_eligible in Helig.
+      lia.
+    }
+    assert
+      (Hdelivery_deadline :
+        gst_delivery_deadline GST network_delta (tp_sent_at p) <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    {
+      pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+      unfold mcp_liveness_mvba_callback_deadline in _Hvote_sent_upper.
+      unfold mcp_liveness_mvba_proposal_cutoff in _Hvote_sent_upper.
+      unfold mcp_liveness_observation_deadline.
+      unfold mcp_liveness_slot_eligible in Helig.
+      unfold mcp_timer_reaction_lag in Hphase_gap.
+      unfold gst_delivery_deadline.
+      rewrite Hsent_at.
+      apply PeanoNat.Nat.max_lub; lia.
+    }
+    assert
+      (Hdeadline_reached :
+        gst_delivery_deadline GST network_delta (tp_sent_at p) <=
+        tn_time net).
+    {
+      eapply PeanoNat.Nat.le_trans.
+      { exact Hdelivery_deadline. }
+      { exact (mcp_liveness_trace_reaches_deadline Henv Hin Helig). }
+    }
+    assert
+      (Hpacket_sender_honest :
+        honest_node node_is_honest (tp_sender p)).
+    {
+      rewrite Hsender.
+      exact Hsender_honest.
+    }
+    assert
+      (Hpacket_dst_honest :
+        honest_node node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hreceiver_honest.
+    }
+    assert
+      (Hwatched_packet :
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      rewrite Hslot.
+      exact Hin.
+    }
+    destruct
+      (mcp_liveness_honest_sent_packet_delivered_by_deadline
+         (p:=p) Hexec Henv Hsent
+         Hwatched_packet Hpacket_sender_honest Hpacket_dst_honest
+         Hpost_gst Hdeadline_reached)
+      as [delivered_packet [deliver_ev [outputs [new_packets
+        [Hsame [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]]]].
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [Hsender_same [Hsrc_same
+        [Hdst_same [Hbody_same Hsent_at_same]]]].
+    exists delivered_packet, chunk, deliver_ev, outputs, new_packets.
+    repeat split; try assumption.
+    {
+      rewrite <- Hsender_same.
+      exact Hsender.
+    }
+    {
+      rewrite <- Hsrc_same.
+      exact Hsrc.
+    }
+    {
+      rewrite <- Hdst_same.
+      exact Hdst.
+    }
+    {
+      rewrite <- Hbody_same.
+      exact Hbody.
+    }
     {
       rewrite <- Hsent_at_same.
       exact Hsent_lower.
