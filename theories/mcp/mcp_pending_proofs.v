@@ -1067,6 +1067,7 @@ Section McpPendingProofs.
       }
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened s st || slot_resolved s st).
       {
         intros Hhandler Hnodup.
@@ -1091,8 +1092,6 @@ Section McpPendingProofs.
           {
             intros Hhandler Hnodup.
             subst opened.
-            simpl in Hretained.
-            rewrite Hretained, Hvalid in Hhandler.
             destruct
               (retained_finalization_recovery_ready
                  validators sign_fallback_entry sign_commit_entries
@@ -1113,8 +1112,6 @@ Section McpPendingProofs.
           {
             intros Hhandler Hnodup.
             subst opened.
-            simpl in Hretained.
-            rewrite Hretained, Hvalid in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
             exact Hnodup.
@@ -1123,8 +1120,6 @@ Section McpPendingProofs.
         {
           intros Hhandler Hnodup.
           subst opened.
-          simpl in Hretained.
-          rewrite Hretained in Hhandler.
           inversion Hhandler; subst; clear Hhandler.
           apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
           exact Hnodup.

@@ -95786,6 +95786,92 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_assigned_chunk_for_entry_some
+      (me : Validator) (entry : EntryT) (chunks : list ChunkMessageT) :
+    (exists chunk,
+      In chunk chunks /\
+      chunk_matches_entry_for_recipient entry me chunk = true) ->
+    exists chunk,
+      assigned_chunk_for_entry me entry chunks = Some chunk.
+  Proof.
+    intros [chunk [Hin Hmatches]].
+    unfold assigned_chunk_for_entry.
+    induction chunks as [|candidate rest IH].
+    {
+      contradiction.
+    }
+    simpl in Hin |- *.
+    destruct Hin as [Heq | Hin].
+    {
+      subst candidate.
+      rewrite Hmatches.
+      eauto.
+    }
+    destruct (chunk_matches_entry_for_recipient entry me candidate).
+    {
+      eauto.
+    }
+    apply IH.
+    exact Hin.
+  Qed.
+
+  Lemma mcp_liveness_fallback_commit_assigned_chunks_complete
+      (me : Validator) (evidence : list (Validator * EvidenceT))
+      (chunks : list ChunkMessageT) :
+    (forall proposer entry votes root,
+      In (proposer, EvidenceFallbackQC entry votes) evidence ->
+      entry_root entry = Some root ->
+      exists chunk,
+        In chunk chunks /\
+        chunk_matches_entry_for_recipient entry me chunk = true) ->
+    exists selected,
+      fallback_commit_assigned_chunks me evidence chunks = Some selected.
+  Proof.
+    intros Havailable.
+    induction evidence as [|[proposer item] rest IH].
+    {
+      exists [].
+      reflexivity.
+    }
+    destruct item as
+      [entry signature
+      |entry votes
+      |entry voter signature proposer_signature
+      |equiv_slot equiv_proposer root1 signature1 root2 signature2].
+    all: simpl.
+    all: try (apply IH; intros; apply Havailable with (proposer:=proposer0);
+      simpl; auto).
+    destruct (entry_root entry) as [root|] eqn:Hroot.
+    2: {
+      apply IH.
+      intros proposer0 entry0 votes0 root0 Hin Hentry_root.
+      apply Havailable with (proposer:=proposer0);
+        simpl; auto.
+    }
+    destruct
+      (mcp_liveness_assigned_chunk_for_entry_some me entry chunks)
+      as [chunk Hchunk].
+    {
+      eapply Havailable.
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        exact Hroot.
+      }
+    }
+    destruct IH as [selected Hselected].
+    {
+      intros proposer0 entry0 votes0 root0 Hin Hentry_root.
+      apply Havailable with (proposer:=proposer0);
+        simpl; auto.
+    }
+    rewrite Hchunk, Hselected.
+    eauto.
+  Qed.
+
   Lemma mcp_liveness_mvba_callback_broadcasts_fallback_commit_vote
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)

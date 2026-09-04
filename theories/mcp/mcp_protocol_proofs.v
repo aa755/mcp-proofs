@@ -7171,7 +7171,7 @@ Section McpInputHandlerProofs.
     log_extends (mls_log st) (mls_log st').
   Proof.
     destruct inp as [proposal|s|s mb cert];
-      cbn [honest_open_slot_handler].
+      cbn [honest_input_handler honest_open_slot_handler].
     { destruct
         (own_slot_proposal me proposal && negb (slot_resolved (proposal_slot proposal) st));
         simpl.
@@ -7181,7 +7181,8 @@ Section McpInputHandlerProofs.
         { apply log_extends_refl. }
         { apply log_extends_refl. } }
       apply log_extends_refl. }
-    { destruct (slot_opened s st || slot_resolved s st); simpl.
+    { unfold honest_open_slot_handler.
+      destruct (slot_opened s st || slot_resolved s st); simpl.
       { apply log_extends_refl. }
       destruct
         (ready_finalization_certificate_for
@@ -7244,7 +7245,8 @@ Section McpInputHandlerProofs.
     In (MOutputOpened s) outs.
   Proof.
     intros Hopen_guard Hhandler.
-    cbn [honest_input_handler] in Hhandler.
+    cbn [honest_input_handler honest_open_slot_handler] in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     rewrite Hopen_guard in Hhandler.
     destruct
       (ready_finalization_certificate_for
@@ -7284,13 +7286,17 @@ Section McpInputHandlerProofs.
     In (MOutputLog log) outs ->
     log = mls_log st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler honest_open_slot_handler];
+      intros Hhandler Hin.
     { destruct
         (own_slot_proposal me proposal &&
          negb (slot_resolved (proposal_slot proposal) st));
         inversion Hhandler; subst; simpl in Hin; contradiction. }
-    { destruct (slot_opened s st || slot_resolved s st).
+    { unfold honest_open_slot_handler in Hhandler.
+      destruct (slot_opened s st || slot_resolved s st).
       { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      simpl in Hhandler.
       destruct
         (ready_finalization_certificate_for
            validators sign_fallback_entry sign_commit_entries valid_commit_vote
