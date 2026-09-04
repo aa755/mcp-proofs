@@ -53,6 +53,7 @@ Section McpCadenceChorusProjectionProofs.
   Let SlotT : Type := @Slot Validator.
   Let ProposalT : Type := @Proposal Validator Payload.
   Let EntryT : Type := @Entry Validator Root.
+  Let EvidenceT : Type := @Evidence Validator Root Sig.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT : Type :=
@@ -114,6 +115,12 @@ Section McpCadenceChorusProjectionProofs.
   Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
   Variable valid_mvba_input : MetaBlockT -> bool.
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+  Hypothesis valid_mvba_input_fallback_qc_slot :
+    forall mb proposer entry votes,
+      valid_mvba_input mb = true ->
+      In (proposer, EvidenceFallbackQC entry votes)
+        (metablock_evidence mb) ->
+      entry_slot entry = metablock_slot mb.
 
   Variable try_fast_metablock :
     SlotT -> list VoteMessageT -> option MetaBlockT.
@@ -3678,6 +3685,36 @@ Section McpCadenceChorusProjectionProofs.
     exact Hprojects.
   Qed.
 
+  Lemma cadence_honest_chorus_state_projects_put_other
+      (other_slot : SlotT) (slot_state : McpSlotStateT)
+      (source target : McpLocalStateT) :
+    other_slot <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (put_slot_state other_slot slot_state source) target.
+  Proof.
+    intros Hslot Hprojects.
+    destruct Hprojects as
+      [Hstate Hpending Hopened Hcompleted Hskipped Htarget_pending].
+    constructor; simpl; try assumption.
+    rewrite projection_get_put_slot_state_neq by congruence.
+    exact Hstate.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_update_other
+      (other_slot : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (source target : McpLocalStateT) :
+    other_slot <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (update_slot_state other_slot f source) target.
+  Proof.
+    intros Hslot Hprojects.
+    unfold update_slot_state.
+    apply cadence_honest_chorus_state_projects_put_other;
+      assumption.
+  Qed.
+
   Lemma cadence_honest_chorus_state_projects_buffer_message
       (should_buffer : bool) (src : Validator)
       (msg : @BufferedMcpMessage
@@ -5353,6 +5390,84 @@ Section McpCadenceChorusProjectionProofs.
       exact IH.
   Qed.
 
+  Lemma fallback_commit_assigned_chunks_match_evidence
+      (me : Validator) (evidence : list (Validator * EvidenceT))
+      (chunks selected : list ChunkMessageT) :
+    fallback_commit_assigned_chunks me evidence chunks = Some selected ->
+    forall chunk,
+      In chunk selected ->
+      exists proposer entry votes,
+        In (proposer, EvidenceFallbackQC entry votes) evidence /\
+        chunk_matches_entry_for_recipient entry me chunk = true.
+  Proof.
+    revert selected.
+    induction evidence as [|[proposer ev] rest IH];
+      intros selected Hselected chunk Hin; simpl in Hselected.
+    { inversion Hselected; subst selected. contradiction. }
+    destruct ev as
+      [entry votes | entry voter signature proposer_signature
+      | entry votes | s proposer2 root1 signature1 root2 signature2];
+      try (destruct (IH selected Hselected chunk Hin)
+             as [proposer' [entry' [votes' [Hin' Hmatches]]]];
+           exists proposer', entry', votes'; split; [right |]; assumption).
+    destruct (entry_root entry) as [root|] eqn:Hroot.
+    {
+      destruct (assigned_chunk_for_entry me entry chunks) as [assigned|]
+        eqn:Hassigned; try discriminate.
+      destruct (fallback_commit_assigned_chunks me rest chunks) as [tail|]
+        eqn:Htail; try discriminate.
+      inversion Hselected; subst selected.
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        subst chunk.
+        exists proposer, entry, votes.
+        split; [left; reflexivity |].
+        unfold assigned_chunk_for_entry in Hassigned.
+        apply List.find_some in Hassigned.
+        exact (proj2 Hassigned).
+      }
+      {
+        destruct (IH tail eq_refl chunk Hin)
+          as [proposer' [entry' [votes' [Hin' Hmatches]]]].
+        exists proposer', entry', votes'.
+        split; [right |]; assumption.
+      }
+    }
+    {
+      destruct (IH selected Hselected chunk Hin)
+        as [proposer' [entry' [votes' [Hin' Hmatches]]]].
+      exists proposer', entry', votes'.
+      split; [right |]; assumption.
+    }
+  Qed.
+
+  Lemma mcp_sent_for_slot_chunk_broadcasts_other
+      (s : SlotT) (chunks : list ChunkMessageT) :
+    List.Forall
+      (fun chunk =>
+         chunk_header_slot (chunk_message_header chunk) = s)
+      chunks ->
+    s <> watched_slot ->
+    mcp_sent_for_slot
+      (Share:=Share) (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      watched_slot
+      (chunk_broadcasts
+         (Share:=Share) (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+         validators chunks) = [].
+  Proof.
+    intros Hall Hslot.
+    induction Hall as [|chunk rest Hchunk Hrest IH].
+    - reflexivity.
+    - simpl [chunk_broadcasts].
+      rewrite mcp_sent_for_slot_app.
+      unfold broadcast at 1.
+      rewrite mcp_sent_for_slot_map_other.
+      { exact IH. }
+      simpl.
+      congruence.
+  Qed.
+
   Lemma cadence_honest_input_mvba_other_stutters
       (me : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (source target source' : McpLocalStateT)
@@ -5374,16 +5489,82 @@ Section McpCadenceChorusProjectionProofs.
           metablock_slot mb = s /\
           active_participating s source = true /\
           mss_mvba_invoked (get_slot_state s source) = true /\
-          slot_finalized s source = false)).
-    - inversion Hsource; subst source_outputs source' source_sent;
+          slot_finalized s source = false)) eqn:Haccepted.
+    - pose proof (bool_decide_eq_true_1 _ Haccepted)
+        as [Hvalid [_ [Hmb_slot _]]].
+      destruct
+        (try_emit_pending_fallback_commit
+           validators decrypt_share sign_fallback_entry sign_commit_entries
+           me s
+           (set_pending_mvba_decision mb (get_slot_state s source)))
+        as [slot_state pending_sent] eqn:Hpending.
+      inversion Hsource; subst source_outputs source' source_sent;
         clear Hsource.
       split; [reflexivity |].
       split.
-      + unfold broadcast.
-        apply mcp_sent_for_slot_map_other.
-        simpl.
-        exact Hslot.
-      + exact Hprojects.
+      + unfold try_emit_pending_fallback_commit in Hpending.
+        simpl [set_pending_mvba_decision] in Hpending.
+        destruct
+          (bool_decide
+             (metablock_slot mb = s /\
+              mss_finalized (get_slot_state s source) = false /\
+              length (metablock_evidence mb) <= length validators)).
+        {
+          destruct
+            (fallback_commit_assigned_chunks
+               me (metablock_evidence mb)
+               (mss_chunks (get_slot_state s source)))
+            as [selected|] eqn:Hselected.
+          {
+            inversion Hpending; subst pending_sent slot_state; clear Hpending.
+            assert
+              (Hall :
+                List.Forall
+                  (fun chunk =>
+                     chunk_header_slot (chunk_message_header chunk) = s)
+                  selected).
+            {
+              apply List.Forall_forall.
+              intros chunk Hin.
+              destruct
+                (fallback_commit_assigned_chunks_match_evidence
+                   me (metablock_evidence mb)
+                   (mss_chunks (get_slot_state s source))
+                   Hselected chunk Hin)
+                as [proposer [entry [votes [Hevidence Hmatches]]]].
+              assert
+                (Hentry_slot :
+                  entry_slot entry = metablock_slot mb).
+              {
+                eapply valid_mvba_input_fallback_qc_slot;
+                  eassumption.
+              }
+              unfold chunk_matches_entry_for_recipient in Hmatches.
+              destruct (entry_root entry); try discriminate.
+              apply bool_decide_eq_true_1 in Hmatches.
+              destruct Hmatches as [_ [Hchunk_slot _]].
+              rewrite Hchunk_slot, Hentry_slot, Hmb_slot.
+              reflexivity.
+            }
+            rewrite mcp_sent_for_slot_app.
+            rewrite
+              (mcp_sent_for_slot_chunk_broadcasts_other Hall Hslot).
+            unfold broadcast.
+            apply mcp_sent_for_slot_map_other.
+            simpl.
+            exact Hslot.
+          }
+          {
+            inversion Hpending.
+            reflexivity.
+          }
+        }
+        {
+          inversion Hpending.
+          reflexivity.
+        }
+      + apply cadence_honest_chorus_state_projects_put_other;
+          assumption.
     - inversion Hsource; subst source_outputs source' source_sent;
         clear Hsource.
       split; [reflexivity |].
@@ -12383,36 +12564,6 @@ Section McpCadenceChorusProjectionProofs.
         }
       }
     }
-  Qed.
-
-  Lemma cadence_honest_chorus_state_projects_put_other
-      (other_slot : SlotT) (slot_state : McpSlotStateT)
-      (source target : McpLocalStateT) :
-    other_slot <> watched_slot ->
-    cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_honest_chorus_state_projects watched_slot
-      (put_slot_state other_slot slot_state source) target.
-  Proof.
-    intros Hslot Hprojects.
-    destruct Hprojects as
-      [Hstate Hpending Hopened Hcompleted Hskipped Htarget_pending].
-    constructor; simpl; try assumption.
-    rewrite projection_get_put_slot_state_neq by congruence.
-    exact Hstate.
-  Qed.
-
-  Lemma cadence_honest_chorus_state_projects_update_other
-      (other_slot : SlotT) (f : McpSlotStateT -> McpSlotStateT)
-      (source target : McpLocalStateT) :
-    other_slot <> watched_slot ->
-    cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_honest_chorus_state_projects watched_slot
-      (update_slot_state other_slot f source) target.
-  Proof.
-    intros Hslot Hprojects.
-    unfold update_slot_state.
-    apply cadence_honest_chorus_state_projects_put_other;
-      assumption.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_emit_commit_other
