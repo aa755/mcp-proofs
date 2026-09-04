@@ -14003,6 +14003,7 @@ Section CadenceConcreteSafety.
           {
             change
               (continue_after_chunk_progress
+                (MvbaCert := MvbaCert)
                 validators decrypt_share recover_proposals
                 cadence_validator_sign_fallback_entry
                 cadence_validator_sign_commit_entries
@@ -14039,6 +14040,7 @@ Section CadenceConcreteSafety.
           {
             change
               (continue_after_chunk_progress
+                (MvbaCert := MvbaCert)
                 validators decrypt_share recover_proposals
                 cadence_validator_sign_fallback_entry
                 cadence_validator_sign_commit_entries
@@ -18205,6 +18207,120 @@ Section CadenceConcreteSafety.
     reflexivity.
   Qed.
 
+  Lemma cadence_try_emit_pending_fallback_commit_path_vote
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    try_emit_pending_fallback_commit
+      validators decrypt_share cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries me s slot_state =
+      (slot_state', sent) ->
+    mss_path_vote slot_state' = mss_path_vote slot_state.
+  Proof.
+    unfold try_emit_pending_fallback_commit.
+    destruct (mss_pending_mvba_decision slot_state) as [mb |]; simpl.
+    {
+      case_bool_decide; simpl.
+      {
+        destruct
+          (fallback_commit_assigned_chunks
+            me (metablock_evidence mb) (mss_chunks slot_state));
+          intros Hstep; inversion Hstep; reflexivity.
+      }
+      intros Hstep; inversion Hstep; reflexivity.
+    }
+    intros Hstep; inversion Hstep; reflexivity.
+  Qed.
+
+  Lemma cadence_retry_retained_finalization_path_vote
+      (retry_slot target : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    retry_retained_finalization
+      validators recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate retry_slot st =
+      (outputs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized retry_slot st); simpl.
+    {
+      intro Hstep; inversion Hstep; reflexivity.
+    }
+    destruct (slot_skipped retry_slot st); simpl.
+    {
+      intro Hstep; inversion Hstep; reflexivity.
+    }
+    destruct
+      (ready_finalization_certificate_for
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate retry_slot st
+        (mls_finalization_certificates st)) as [cert |] eqn:Hcert; simpl.
+    2: {
+      intro Hstep; inversion Hstep; reflexivity.
+    }
+    destruct
+      (retained_finalization_recovery_ready
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate cert st); simpl.
+    2: {
+      intro Hstep; inversion Hstep; reflexivity.
+    }
+    apply cadence_finalize_retained_certificate_path_vote.
+  Qed.
+
+  Lemma cadence_continue_after_chunk_progress_path_vote
+      (me : Validator) (progress_slot target : SlotT)
+      (initial_outputs : list McpOutputT)
+      (st st' : McpLocalStateT)
+      (initial_sent sent : list (Validator * McpMessageT))
+      (outputs : list McpOutputT) :
+    continue_after_chunk_progress
+      validators decrypt_share recover_proposals
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate me progress_slot
+      (initial_outputs, st, initial_sent) = (outputs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+        validators decrypt_share cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries me progress_slot
+        (get_slot_state progress_slot st))
+      as [slot_state' fallback_sent] eqn:Hfallback.
+    destruct
+      (retry_retained_finalization
+        validators recover_proposals cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate progress_slot
+        (put_slot_state progress_slot slot_state' st))
+      as [[recovery_outputs recovery_state] recovery_sent] eqn:Hretry.
+    intro Hstep.
+    inversion Hstep; subst; clear Hstep.
+    rewrite
+      (cadence_retry_retained_finalization_path_vote
+        progress_slot target
+        (put_slot_state progress_slot slot_state' st) Hretry).
+    destruct (decide (target = progress_slot)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite cadence_get_put_slot_state_eq.
+      exact
+        (cadence_try_emit_pending_fallback_commit_path_vote
+          me progress_slot (get_slot_state progress_slot st) Hfallback).
+    }
+    rewrite cadence_get_put_slot_state_neq by exact Hneq.
+    reflexivity.
+  Qed.
+
   Lemma cadence_honest_input_handler_path_vote_sticky
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -18239,6 +18355,7 @@ Section CadenceConcreteSafety.
       }
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st) eqn:Hresolved.
       {
         inversion Hhandler; subst st' outputs sent; clear Hhandler.
@@ -18247,8 +18364,11 @@ Section CadenceConcreteSafety.
       {
         remember (open_slot_and_skip_lower opened st) as opened_state.
         destruct
-          (finalization_certificate_for
-            opened (mls_finalization_certificates opened_state))
+          (ready_finalization_certificate_for
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote
+            cadence_valid_fast_commit_certificate opened opened_state
+            (mls_finalization_certificates opened_state))
           as [cert |] eqn:Hcert.
         {
           destruct
@@ -18260,16 +18380,32 @@ Section CadenceConcreteSafety.
             eqn:Hvalid.
           {
             destruct
-              (finalize_retained_certificate (MvbaCert := MvbaCert)
-                validators recover_proposals cert opened_state)
-              as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-            inversion Hhandler; subst st' outputs sent; clear Hhandler.
-            rewrite
-              (cadence_finalize_retained_certificate_path_vote
-                target Hfinalize).
-            subst opened_state.
-            rewrite cadence_get_slot_state_open_slot_and_skip_lower.
-            reflexivity.
+              (retained_finalization_recovery_ready
+                validators cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate cert opened_state)
+              eqn:Hready.
+            {
+              destruct
+                (finalize_retained_certificate (MvbaCert := MvbaCert)
+                  validators recover_proposals cert opened_state)
+                as [[final_outputs final_state] final_sent]
+                eqn:Hfinalize.
+              inversion Hhandler; subst st' outputs sent; clear Hhandler.
+              rewrite
+                (cadence_finalize_retained_certificate_path_vote
+                  target Hfinalize).
+              subst opened_state.
+              rewrite cadence_get_slot_state_open_slot_and_skip_lower.
+              reflexivity.
+            }
+            {
+              inversion Hhandler; subst st' outputs sent; clear Hhandler.
+              subst opened_state.
+              rewrite cadence_get_slot_state_open_slot_and_skip_lower.
+              reflexivity.
+            }
           }
           {
             inversion Hhandler; subst st' outputs sent; clear Hhandler.
@@ -18289,7 +18425,26 @@ Section CadenceConcreteSafety.
     {
       case_bool_decide.
       {
+        destruct
+          (try_emit_pending_fallback_commit
+            validators decrypt_share cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries me decision_slot
+            (set_pending_mvba_decision mb
+              (get_slot_state decision_slot st)))
+          as [pending_state pending_sent] eqn:Hpending.
         inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        destruct (decide (target = decision_slot)) as [Heq | Hneq].
+        {
+          subst target.
+          rewrite cadence_get_put_slot_state_eq.
+          rewrite
+            (cadence_try_emit_pending_fallback_commit_path_vote
+              me decision_slot
+              (set_pending_mvba_decision mb
+                (get_slot_state decision_slot st)) Hpending).
+          reflexivity.
+        }
+        rewrite cadence_get_put_slot_state_neq by exact Hneq.
         reflexivity.
       }
       {
@@ -18469,10 +18624,15 @@ Section CadenceConcreteSafety.
       reflexivity.
     }
     {
+      unfold honest_open_slot_handler in Hopen.
+      rewrite Hresolved in Hopen.
       remember (open_slot_and_skip_lower opened st) as opened_state.
       destruct
-        (finalization_certificate_for
-          opened (mls_finalization_certificates opened_state))
+        (ready_finalization_certificate_for
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries cadence_valid_commit_vote
+          cadence_valid_fast_commit_certificate opened opened_state
+          (mls_finalization_certificates opened_state))
         as [cert |] eqn:Hcert.
       {
         destruct
@@ -18484,16 +18644,30 @@ Section CadenceConcreteSafety.
           eqn:Hvalid.
         {
           destruct
-            (finalize_retained_certificate (MvbaCert := MvbaCert)
-              validators recover_proposals cert opened_state)
-            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-          inversion Hopen; subst st' outputs sent commands; clear Hopen.
-          rewrite
-            (cadence_finalize_retained_certificate_path_vote
-              target Hfinalize).
-          subst opened_state.
-          rewrite cadence_get_slot_state_open_slot_and_skip_lower.
-          reflexivity.
+            (retained_finalization_recovery_ready
+              validators cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries cadence_valid_commit_vote
+              cadence_valid_fast_commit_certificate cert opened_state)
+            eqn:Hready.
+          {
+            destruct
+              (finalize_retained_certificate (MvbaCert := MvbaCert)
+                validators recover_proposals cert opened_state)
+              as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            inversion Hopen; subst st' outputs sent commands; clear Hopen.
+            rewrite
+              (cadence_finalize_retained_certificate_path_vote
+                target Hfinalize).
+            subst opened_state.
+            rewrite cadence_get_slot_state_open_slot_and_skip_lower.
+            reflexivity.
+          }
+          {
+            inversion Hopen; subst st' outputs sent commands; clear Hopen.
+            subst opened_state.
+            rewrite cadence_get_slot_state_open_slot_and_skip_lower.
+            reflexivity.
+          }
         }
         {
           inversion Hopen; subst st' outputs sent commands; clear Hopen.
@@ -18735,19 +18909,104 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          inversion Hhandler; subst st' outputs sent; clear Hhandler.
-          eapply cadence_put_slot_state_path_vote_sticky.
+          set
+            (chunk_slot :=
+              chunk_header_slot (chunk_message_header chunk)) in *.
+          set
+            (recorded_state :=
+              put_slot_state chunk_slot
+                (record_chunk
+                  (bool_decide (now <= slot_deadline chunk_slot)) chunk
+                  (get_slot_state chunk_slot st)) st) in *.
+          destruct (active_participating chunk_slot st) eqn:Hactive.
           {
-            exact Hvoted.
+            destruct
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me chunk_slot
+                ([], recorded_state, []))
+              as [[progress_outputs progress_state] progress_sent]
+              eqn:Hcontinue.
+            change
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me chunk_slot
+                ([], recorded_state, []) = (outputs, st', sent))
+              in Hhandler.
+            rewrite Hcontinue in Hhandler.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            rewrite
+              (cadence_continue_after_chunk_progress_path_vote
+                me chunk_slot target [] recorded_state [] Hcontinue).
+            subst recorded_state.
+            eapply cadence_put_slot_state_path_vote_sticky.
+            {
+              exact Hvoted.
+            }
+            {
+              intros Heq.
+              subst target.
+              apply cadence_record_chunk_path_vote.
+            }
           }
           {
-            intros Heq.
-            subst target.
-            apply cadence_record_chunk_path_vote.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            subst recorded_state.
+            eapply cadence_put_slot_state_path_vote_sticky.
+            {
+              exact Hvoted.
+            }
+            {
+              intros Heq.
+              subst target.
+              apply cadence_record_chunk_path_vote.
+            }
           }
         }
         {
-          inversion Hhandler; reflexivity.
+          set
+            (chunk_slot :=
+              chunk_header_slot (chunk_message_header chunk)) in *.
+          destruct (active_participating chunk_slot st) eqn:Hactive.
+          {
+            destruct
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me chunk_slot
+                ([], st, []))
+              as [[progress_outputs progress_state] progress_sent]
+              eqn:Hcontinue.
+            change
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me chunk_slot
+                ([], st, []) = (outputs, st', sent))
+              in Hhandler.
+            rewrite Hcontinue in Hhandler.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            apply
+              (cadence_continue_after_chunk_progress_path_vote
+                me chunk_slot target [] st [] Hcontinue).
+          }
+          {
+            inversion Hhandler; reflexivity.
+          }
         }
       }
       {
