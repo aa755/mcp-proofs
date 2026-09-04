@@ -3456,6 +3456,8 @@ Section McpStaleLivenessProofs.
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
+    mcp_mvba_fallback_chunk_causality_for_slot
+      GST network_delta tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest receiver ->
     In receiver validators ->
@@ -3513,14 +3515,26 @@ Section McpStaleLivenessProofs.
     reliable_delivery_deadline
       GST network_delta callback_deadline <= delivery_cutoff ->
     delivery_cutoff <= tn_time net ->
+    (forall mb,
+      mcp_mvba_common_decision_between
+        tr
+        (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s)
+        (Nat.max
+           (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) GST)
+        callback_deadline s mb ->
+      mcp_liveness_recovery_chunk_delivery_witnesses
+        tr
+        (Nat.max
+           (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) GST)
+        delivery_cutoff receiver mb) ->
     mcp_slot_completed_by_time
       tr delivery_cutoff receiver (slot_number s).
   Proof using All.
-    intros Hexec Hclock Hreliable Hquorum Hreceiver_honest
+    intros Hexec Hclock Hreliable Hchunk_causality Hquorum Hreceiver_honest
       Hreceiver_in Hwatched Hopened Hopenings_scheduled
       Hnot_completed Hnot_skipped Hreceiver_not_skipped
       Hvalid_vote Hvalid_commit Htrace Hproposal_before_callback Hcallback_end
-      Hmvba Hmvba_deadline Hdelivery_deadline Hdelivery_end.
+      Hmvba Hmvba_deadline Hdelivery_deadline Hdelivery_end Hrecovery.
     set
       (proposal_cutoff :=
         mcp_stale_proposal_cutoff GST timer_lag open_cutoff s).
@@ -3670,7 +3684,8 @@ Section McpStaleLivenessProofs.
          watched_slots
          (tr:=tr) (net:=net) (s:=s)
          (receiver:=receiver) (mb:=mb)
-         Hexec Hreliable Hwatched Hreceiver_honest Hreceiver_in
+         Hexec Hreliable Hwatched Hchunk_causality
+         (Hrecovery mb Hcommon) Hreceiver_honest Hreceiver_in
          Hquorum
          (fun v Hhonest =>
             Hvalid_commit v s (metablock_entries mb) Hhonest)

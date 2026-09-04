@@ -16511,6 +16511,8 @@ Section McpReactiveLivenessProofs.
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
+    mcp_mvba_fallback_chunk_causality_for_slot
+      GST network_delta tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest receiver ->
     In receiver validators ->
@@ -16575,15 +16577,22 @@ Section McpReactiveLivenessProofs.
     reliable_delivery_deadline
       GST network_delta callback_deadline <= delivery_cutoff ->
     delivery_cutoff <= tn_time net ->
+    (forall mb,
+      mcp_mvba_common_decision_between
+        tr proposal_cutoff (Nat.max proposal_cutoff GST)
+        callback_deadline s mb ->
+      mcp_liveness_recovery_chunk_delivery_witnesses
+        tr (Nat.max proposal_cutoff GST) delivery_cutoff receiver mb) ->
     mcp_slot_completed_by_time
       tr delivery_cutoff receiver (slot_number s).
   Proof using All.
-    intros Hexec Hclock Hreliable Hcausal Hquorum Hreceiver_honest
+    intros Hexec Hclock Hreliable Hcausal Hchunk_causality
+      Hquorum Hreceiver_honest
       Hreceiver_in Hwatched Hproposer Hgst Hopen_before_deadline
       Hphase_gap Hopened Hopenings_scheduled Hnot_completed
       Hnot_skipped Hreceiver_not_skipped Hvalid_vote Hvalid_commit Htrace
       Hproposal_cutoff Hproposal_before_callback Hcallback_end
-      Hmvba Hmvba_deadline Hdelivery_deadline Hdelivery_end.
+      Hmvba Hmvba_deadline Hdelivery_deadline Hdelivery_end Hrecovery.
     assert
       (Hnot_completed_proposal :
         forall v,
@@ -16745,7 +16754,8 @@ Section McpReactiveLivenessProofs.
          watched_slots
          (tr:=tr) (net:=net) (s:=s)
          (receiver:=receiver) (mb:=mb)
-         Hexec Hreliable Hwatched Hreceiver_honest Hreceiver_in
+         Hexec Hreliable Hwatched Hchunk_causality
+         (Hrecovery mb Hcommon) Hreceiver_honest Hreceiver_in
          Hquorum
          (fun v Hhonest =>
             Hvalid_commit v s (metablock_entries mb) Hhonest)
@@ -16795,24 +16805,18 @@ Section McpReactiveLivenessProofs.
     reliable_delivery_deadline
       GST network_delta (te_time ev) <= delivery_cutoff ->
     delivery_cutoff <= tn_time net ->
-    exists delivered_packet deliver_ev outputs new_packets,
+    exists delivered_packet deliver_ev outputs new_packets retained chunks,
       In deliver_ev tr /\
       te_kind deliver_ev =
         @TimedEventDeliver
           McpTimedParamsT delivered_packet outputs new_packets /\
       tp_dst delivered_packet = receiver /\
-      ((exists entries cert,
-          tp_body delivered_packet =
-            MMsgFastCommitQC target_slot entries cert /\
-          valid_fast_commit_certificate
-            target_slot entries cert = true) \/
-       (exists entries cert,
-          tp_body delivered_packet =
-            MMsgFallbackCommitQC target_slot entries cert /\
-          fallback_commit_certificate_valid
-            validators sign_fallback_entry sign_commit_entries
-            valid_commit_vote
-            target_slot entries cert = true)) /\
+      tp_body delivered_packet = MMsgRecoveryBundle retained chunks /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained chunks = true /\
+      retained_finalization_slot retained = target_slot /\
       te_time deliver_ev <= delivery_cutoff.
   Proof using All.
     intros Hexec Hreliable Htarget_scheduled Hwatched
@@ -16820,11 +16824,13 @@ Section McpReactiveLivenessProofs.
       Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end.
     destruct
       (mcp_completion_event_broadcasts_valid_commit_evidence_packet
+         slot_at
          (tr:=tr) (net:=net) (v:=sender)
          receiver ev (slot_number target_slot)
          Hexec Hsender_honest Hin_ev Hcompleted Hreceiver_in)
-      as (p & Hsent & _Hp_event & Hpacket_sender & Hpacket_src
-        & Hpacket_dst & Hevidence & Hsent_at & _Hopened).
+      as (p & retained & chunks & Hsent & _Hp_event
+        & Hpacket_sender & Hpacket_src & Hpacket_dst & Hbody
+        & Hbundle_valid & Hevidence & Hsent_at & Hopened).
     assert
       (Hpacket_slot :
         mcp_message_slot (tp_body p) = target_slot).
@@ -16837,7 +16843,7 @@ Section McpReactiveLivenessProofs.
         eapply Hopenings_scheduled.
         eapply mcp_slot_opened_by_time_monotone.
         2: {
-          exact _Hopened.
+          exact Hopened.
         }
         eapply Nat.le_trans.
         {
@@ -16850,55 +16856,20 @@ Section McpReactiveLivenessProofs.
         }
       }
       {
+        rewrite Hbody.
         destruct Hevidence as
-          [[s [entries [cert [Hbody [_Hvalid Hslot_number]]]]]
-          | [s [entries [cert [Hbody [_Hvalid Hslot_number]]]]]];
-          pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot;
-          cbn in Hmessage_slot;
-          rewrite Hmessage_slot;
+          [[s [entries [cert [Hretained [_Hvalid Hslot_number]]]]]
+          | [s [entries [cert [Hretained [_Hvalid Hslot_number]]]]]];
+          subst retained;
+          cbn;
           exact Hslot_number.
       }
     }
-    assert
-      (Hevidence_target :
-        (exists entries cert,
-            tp_body p =
-              MMsgFastCommitQC target_slot entries cert /\
-            valid_fast_commit_certificate
-              target_slot entries cert = true) \/
-        (exists entries cert,
-            tp_body p =
-              MMsgFallbackCommitQC target_slot entries cert /\
-            fallback_commit_certificate_valid
-              validators sign_fallback_entry sign_commit_entries
-              valid_commit_vote
-              target_slot entries cert = true)).
+    assert (Hretained_slot : retained_finalization_slot retained = target_slot).
     {
-      destruct Hevidence as
-        [[s [entries [cert [Hbody [Hvalid Hslot_number]]]]]
-        | [s [entries [cert [Hbody [Hvalid Hslot_number]]]]]].
-      {
-        pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
-        cbn in Hmessage_slot.
-        rewrite Hpacket_slot in Hmessage_slot.
-        symmetry in Hmessage_slot.
-        rename Hmessage_slot into Hs.
-        subst s.
-        left.
-        exists entries, cert.
-        split; assumption.
-      }
-      {
-        pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
-        cbn in Hmessage_slot.
-        rewrite Hpacket_slot in Hmessage_slot.
-        symmetry in Hmessage_slot.
-        rename Hmessage_slot into Hs.
-        subst s.
-        right.
-        exists entries, cert.
-        split; assumption.
-      }
+      rewrite <- Hpacket_slot.
+      rewrite Hbody.
+      reflexivity.
     }
     assert
       (Hpacket_reliable :
@@ -16952,7 +16923,8 @@ Section McpReactiveLivenessProofs.
     destruct Hsame as
       [_Hsender_same [_Hsrc_same
         [Hdst_same [Hbody_same _Hsent_at_same]]]].
-    exists delivered_packet, deliver_ev, outputs, new_packets.
+    exists delivered_packet, deliver_ev, outputs, new_packets,
+      retained, chunks.
     split.
     {
       exact Hin_deliver.
@@ -16969,7 +16941,15 @@ Section McpReactiveLivenessProofs.
     split.
     {
       rewrite <- Hbody_same.
-      exact Hevidence_target.
+      exact Hbody.
+    }
+    split.
+    {
+      exact Hbundle_valid.
+    }
+    split.
+    {
+      exact Hretained_slot.
     }
     {
       eapply Nat.le_trans.
@@ -17063,8 +17043,9 @@ Section McpReactiveLivenessProofs.
               sender opened Hsender_honest Hopened_by_time)
          Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end)
       as [delivered_packet [deliver_ev [outputs [new_packets
-        [Hdeliver_in [Hdeliver_kind [Hpacket_dst
-          [Hevidence Hdeliver_by_deadline]]]]]]]].
+        [retained [chunks
+          [Hdeliver_in [Hdeliver_kind [Hpacket_dst [Hbody
+            [Hbundle_valid [Hretained_slot Hdeliver_by_deadline]]]]]]]]]]]].
     assert
       (Hhonest_delivered_dst :
         @honest_node
@@ -17130,49 +17111,36 @@ Section McpReactiveLivenessProofs.
             (MOutputCompleted (slot_number target_slot))
             outputs).
       {
-        destruct Hevidence as
-          [[entries [cert [Hbody Hvalid]]]
-          | [entries [cert [Hbody Hvalid]]]].
+        pose proof
+          (mcp_liveness_honest_net_handler_recovery_bundle_outputs_completed
+             validators_nodup phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate valid_fallback_vote
+             valid_mvba_input try_fast_metablock
+             try_fast_commit_certificate try_fallback_metablock
+             (local_clock (tp_dst delivered_packet) (te_time deliver_ev))
+             (tp_dst delivered_packet) (tp_src delivered_packet)
+             retained chunks st_before
+             (st':=st_after) (outs:=outputs) (sent:=sent)
+             Hbundle_valid)
+          as Hrecovery_completed.
+        rewrite Hretained_slot in Hrecovery_completed.
+        eapply Hrecovery_completed.
         {
-          eapply
-            mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed.
-          {
-            exact Hvalid.
-          }
-          {
-            exact Hnot_finalized.
-          }
-          {
-            exact Hnot_skipped_number.
-          }
-          {
-            exact Hactive.
-          }
-          {
-            rewrite <- Hbody.
-            exact Hhandler.
-          }
+          exact Hnot_finalized.
         }
         {
-          eapply
-            mcp_liveness_honest_net_handler_fallback_commit_qc_outputs_completed.
-          {
-            exact Hvalid.
-          }
-          {
-            exact Hnot_finalized.
-          }
-          {
-            exact Hnot_skipped_number.
-          }
-          {
-            exact Hactive.
-          }
-          {
-            rewrite <- Hbody.
-            exact Hhandler.
-          }
+          exact Hnot_skipped_number.
         }
+        {
+          exact Hactive.
+        }
+        rewrite <- Hbody.
+        exact Hhandler.
       }
       exists deliver_ev.
       split.
@@ -17272,67 +17240,88 @@ Section McpReactiveLivenessProofs.
              Hdeliver_by_deadline Hnot_completed_deadline
              Hnot_skipped_deadline)
           as [Hnot_finalized Hnot_skipped].
+        destruct (active_participating target_slot st_before)
+          eqn:Hactive.
+        {
+          assert
+            (Hout :
+              In (MOutputCompleted (slot_number target_slot)) outputs).
+          {
+            pose proof
+              (mcp_liveness_honest_net_handler_recovery_bundle_outputs_completed
+                 validators_nodup phase_gap
+                 fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                 decrypt_share recover_proposals fallback_decoded_root
+                 sign_entry sign_fallback_entry sign_fallback_slot
+                 sign_commit_entries valid_chunk_message valid_vote_message
+                 valid_fast_metablock valid_commit_vote
+                 valid_fast_commit_certificate valid_fallback_vote
+                 valid_mvba_input try_fast_metablock
+                 try_fast_commit_certificate try_fallback_metablock
+                 (local_clock
+                    (tp_dst delivered_packet) (te_time deliver_ev))
+                 (tp_dst delivered_packet) (tp_src delivered_packet)
+                 retained chunks st_before
+                 (st':=st_after) (outs:=outputs) (sent:=sent)
+                 Hbundle_valid)
+              as Hrecovery_completed.
+            rewrite Hretained_slot in Hrecovery_completed.
+            eapply Hrecovery_completed.
+            {
+              exact Hnot_finalized.
+            }
+            {
+              exact Hnot_skipped.
+            }
+            {
+              exact Hactive.
+            }
+            rewrite <- Hbody.
+            exact Hhandler.
+          }
+          exfalso.
+          apply Hnot_completed_deadline.
+          exists deliver_ev.
+          repeat split; try assumption.
+          unfold mcp_event_outputs.
+          destruct deliver_ev as [deliver_time deliver_kind].
+          simpl in Hdeliver_kind |- *.
+          inversion Hdeliver_kind; subst deliver_kind.
+          simpl.
+          split; assumption.
+        }
         assert
           (Hretained_after :
-            exists retained,
-              retained_finalization_slot retained = target_slot /\
-              In retained
-                (mls_finalization_certificates st_after)).
+            In retained (mls_finalization_certificates st_after) /\
+            retained_finalization_recovery_ready
+              validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote valid_fast_commit_certificate
+              retained st_after = true).
         {
-          destruct Hevidence as
-            [[entries [cert [Hbody Hvalid]]]
-            | [entries [cert [Hbody Hvalid]]]].
+          eapply
+            mcp_liveness_honest_net_handler_recovery_bundle_inactive_retains_ready.
           {
-            exists
-              (RetainedFastCommitCertificate
-                 target_slot entries cert).
-            split.
-            {
-              reflexivity.
-            }
-            eapply
-              mcp_liveness_honest_net_handler_fast_commit_qc_retains_certificate.
-            {
-              exact Hvalid.
-            }
-            {
-              exact Hnot_finalized.
-            }
-            {
-              exact Hnot_skipped.
-            }
-            {
-              rewrite <- Hbody.
-              exact Hhandler.
-            }
+            exact validators_nodup.
           }
           {
-            exists
-              (RetainedFallbackCommitCertificate
-                 target_slot entries cert).
-            split.
-            {
-              reflexivity.
-            }
-            eapply
-              mcp_liveness_honest_net_handler_fallback_commit_qc_retains_certificate.
-            {
-              exact Hvalid.
-            }
-            {
-              exact Hnot_finalized.
-            }
-            {
-              exact Hnot_skipped.
-            }
-            {
-              rewrite <- Hbody.
-              exact Hhandler.
-            }
+            exact Hbundle_valid.
           }
+          {
+            rewrite Hretained_slot.
+            exact Hnot_finalized.
+          }
+          {
+            rewrite Hretained_slot.
+            exact Hnot_skipped.
+          }
+          {
+            rewrite Hretained_slot.
+            exact Hactive.
+          }
+          rewrite <- Hbody.
+          exact Hhandler.
         }
-        destruct Hretained_after as
-          [retained [Hretained_slot Hretained_after]].
+        destruct Hretained_after as [Hretained_after Hready_after].
         destruct
           (mcp_liveness_timed_step_star_retained_certificates_incl_valid
              slot_at receiver Hbetween Hstate_after)
@@ -17344,6 +17333,28 @@ Section McpReactiveLivenessProofs.
         {
           apply Hretained_incl.
           exact Hretained_after.
+        }
+        destruct
+          (mcp_liveness_timed_step_star_local_chunks_incl
+             receiver Hbetween Hstate_after)
+          as [st_open_chunks [Hstate_open_chunks Hchunks_incl]].
+        rewrite Hstate_open in Hstate_open_chunks.
+        inversion Hstate_open_chunks; subst st_open_chunks.
+        assert
+          (Hready_open :
+            retained_finalization_recovery_ready
+              validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote valid_fast_commit_certificate
+              retained st_open = true).
+        {
+          eapply mcp_liveness_retained_recovery_ready_monotone.
+          {
+            exact validators_nodup.
+          }
+          {
+            exact Hchunks_incl.
+          }
+          exact Hready_after.
         }
         set (pre_open := pre ++ deliver_ev :: between).
         assert
@@ -17367,22 +17378,6 @@ Section McpReactiveLivenessProofs.
               exact Hbetween.
             }
           }
-        }
-        assert
-          (Hvalid_open :
-            mcp_retained_certificates_valid
-              validators sign_fallback_entry sign_commit_entries
-              valid_commit_vote valid_fast_commit_certificate st_open).
-        {
-          destruct
-            (mcp_liveness_initialized_honest_retained_certificates_valid
-               slot_at
-               (tr:=pre_open) (net:=net_before_open) (v:=receiver)
-               Hprefix_open Hreceiver_honest)
-            as [st_valid [Hstate_valid Hvalid]].
-          rewrite Hstate_open in Hstate_valid.
-          inversion Hstate_valid; subst st_valid.
-          exact Hvalid.
         }
         destruct
           (mcp_honest_input_event_runs_honest_handler
@@ -17410,15 +17405,18 @@ Section McpReactiveLivenessProofs.
             [_Hstate_after_open Hopen_handler]]].
         pose proof
           (mcp_liveness_honest_open_input_with_retained_certificate_completes
+             validators_nodup
              decrypt_share recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate
              valid_mvba_input valid_mvba_certificate
              receiver
              (s:=target_slot)
-             (st:=st_open) (st':=st_after_open)
+             st_open (st':=st_after_open)
              (outs:=open_outputs) (sent:=sent_open)
              retained
-             Hopen_handler Hopened_in Hvalid_open Hretained_open
-             Hretained_slot)
+             Hopen_handler Hopened_in Hretained_open
+             Hretained_slot Hready_open)
           as Hcompleted_open.
         exists ev_open.
         split.
