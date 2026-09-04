@@ -37314,7 +37314,7 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
-  Lemma cadence_combined_honest_net_handler_sends_no_fallback_commit
+  Lemma cadence_combined_honest_net_handler_sent_fallback_commit_facts
       (now : LocalTime) (me src dst : Validator)
       (msg : CadenceMessageT)
       (st st' : CadenceLocalStateT)
@@ -37334,7 +37334,16 @@ Section CadenceConcreteSafety.
       cadence_try_fast_metablock cadence_try_fast_commit_certificate
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me src msg st = (outputs, st', sent) ->
-    ~ In (dst, CMsgChorus (MMsgFallbackCommitVote vote)) sent.
+    In (dst, CMsgChorus (MMsgFallbackCommitVote vote)) sent ->
+    exists s mb,
+      mss_pending_mvba_decision
+        (get_slot_state s (cls_chorus st)) = Some mb /\
+      metablock_slot mb = s /\
+      active_participating s (cls_chorus st) = true /\
+      fallback_commit_vote_voter vote = me /\
+      fallback_commit_vote_slot vote = s /\
+      fallback_commit_vote_entries vote = metablock_entries mb /\
+      fallback_commit_vote_share vote = decrypt_share me s.
   Proof.
     intros Hhandler Hin.
     destruct msg as [chorus_msg | acs_msg].
@@ -37368,9 +37377,10 @@ Section CadenceConcreteSafety.
       destruct Hin as [Hin | Hin].
       {
         apply cadence_wrap_mcp_sent_chorus_inv in Hin.
-        eapply cadence_honest_net_handler_sends_no_fallback_commit; eauto.
+        eapply cadence_honest_net_handler_sent_fallback_commit_facts; eauto.
       }
       {
+        exfalso.
         eapply cadence_finish_chorus_step_no_chorus_sent; eauto.
       }
     }
@@ -37385,12 +37395,13 @@ Section CadenceConcreteSafety.
           (cls_chorus st) (cls_conductor st) acs')
         as [[finished_outputs finished_state] commands] eqn:Hfinish.
       inversion Hhandler; subst sent.
+      exfalso.
       eapply cadence_wrap_acs_sent_no_chorus.
       exact Hin.
     }
   Qed.
 
-  Lemma cadence_concrete_honest_net_handler_sends_no_fallback_commit
+  Lemma cadence_concrete_honest_net_handler_sent_fallback_commit_facts
       (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
       (st : CadenceLocalStateT) (d : CadenceNodeStateT)
       (outputs : list CadenceOutputT)
@@ -37398,7 +37409,16 @@ Section CadenceConcreteSafety.
       (vote : FallbackCommitVoteRecordT) :
     @net_handlers CadenceConcreteTimedParamsT
       now me src msg (CadenceHonestNodeState st) = (outputs, d, sent) ->
-    ~ In (dst, CMsgChorus (MMsgFallbackCommitVote vote)) sent.
+    In (dst, CMsgChorus (MMsgFallbackCommitVote vote)) sent ->
+    exists s mb,
+      mss_pending_mvba_decision
+        (get_slot_state s (cls_chorus st)) = Some mb /\
+      metablock_slot mb = s /\
+      active_participating s (cls_chorus st) = true /\
+      fallback_commit_vote_voter vote = me /\
+      fallback_commit_vote_slot vote = s /\
+      fallback_commit_vote_entries vote = metablock_entries mb /\
+      fallback_commit_vote_share vote = decrypt_share me s.
   Proof.
     intros Hhandler Hin.
     cbn in Hhandler.
@@ -37419,7 +37439,7 @@ Section CadenceConcreteSafety.
         now me src msg st)
       as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
     inversion Hhandler; subst sent.
-    eapply cadence_combined_honest_net_handler_sends_no_fallback_commit;
+    eapply cadence_combined_honest_net_handler_sent_fallback_commit_facts;
       eauto.
   Qed.
 
