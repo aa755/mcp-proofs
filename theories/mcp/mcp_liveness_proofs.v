@@ -95934,41 +95934,97 @@ Section McpLivenessProofs.
     }
     destruct item as
       [entry signature
-      |entry votes
       |entry voter signature proposer_signature
+      |entry votes
       |equiv_slot equiv_proposer root1 signature1 root2 signature2].
-    all: simpl.
-    all: try (apply IH; intros; apply Havailable with (proposer:=proposer0);
-      simpl; auto).
-    destruct (entry_root entry) as [root|] eqn:Hroot.
-    2: {
+    {
+      simpl.
       apply IH.
       intros proposer0 entry0 votes0 root0 Hin Hentry_root.
-      apply Havailable with (proposer:=proposer0);
-        simpl; auto.
-    }
-    destruct
-      (mcp_liveness_assigned_chunk_for_entry_some me entry chunks)
-      as [chunk Hchunk].
-    {
       eapply Havailable.
       {
         simpl.
-        left.
-        reflexivity.
+        right.
+        exact Hin.
       }
       {
-        exact Hroot.
+        exact Hentry_root.
       }
     }
-    destruct IH as [selected Hselected].
     {
+      simpl.
+      apply IH.
       intros proposer0 entry0 votes0 root0 Hin Hentry_root.
-      apply Havailable with (proposer:=proposer0);
-        simpl; auto.
+      eapply Havailable.
+      {
+        simpl.
+        right.
+        exact Hin.
+      }
+      {
+        exact Hentry_root.
+      }
     }
-    rewrite Hchunk, Hselected.
-    eauto.
+    {
+      simpl.
+      destruct (entry_root entry) as [root|] eqn:Hroot.
+      2: {
+        apply IH.
+        intros proposer0 entry0 votes0 root0 Hin Hentry_root.
+        eapply Havailable.
+        {
+          simpl.
+          right.
+          exact Hin.
+        }
+        {
+          exact Hentry_root.
+        }
+      }
+      destruct
+        (mcp_liveness_assigned_chunk_for_entry_some me entry chunks)
+        as [chunk Hchunk].
+      {
+        eapply Havailable.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hroot.
+        }
+      }
+      destruct IH as [selected Hselected].
+      {
+        intros proposer0 entry0 votes0 root0 Hin Hentry_root.
+        eapply Havailable.
+        {
+          simpl.
+          right.
+          exact Hin.
+        }
+        {
+          exact Hentry_root.
+        }
+      }
+      rewrite Hchunk, Hselected.
+      eauto.
+    }
+    {
+      simpl.
+      apply IH.
+      intros proposer0 entry0 votes0 root0 Hin Hentry_root.
+      eapply Havailable.
+      {
+        simpl.
+        right.
+        exact Hin.
+      }
+      {
+        exact Hentry_root.
+      }
+    }
   Qed.
 
   Lemma mcp_liveness_mvba_callback_broadcasts_fallback_commit_vote
