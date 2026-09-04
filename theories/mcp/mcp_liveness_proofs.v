@@ -70385,6 +70385,10 @@ Section McpLivenessProofs.
       mcp_message_slot commit_msg = opened /\
       In (dst, commit_msg) sent /\
       commit_msg = MMsgRecoveryBundle retained chunks /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained chunks = true /\
       ((exists s entries cert,
           retained = RetainedFastCommitCertificate s entries cert /\
           valid_fast_commit_certificate s entries cert = true /\
@@ -70404,7 +70408,7 @@ Section McpLivenessProofs.
          Hhandler Hcompleted Hdst)
       as [retained [opened [recovery_state
         [Hinput [Hretained_slot [Hopened
-          [Hvalid [_Hbundle [Hslot Hsent]]]]]]]]].
+          [Hvalid [Hbundle [Hslot Hsent]]]]]]]]].
     exists
       (retained_finalization_recovery_message retained recovery_state),
       opened,
@@ -70430,6 +70434,10 @@ Section McpLivenessProofs.
     split.
     {
       reflexivity.
+    }
+    split.
+    {
+      exact Hbundle.
     }
     destruct retained as
       [s entries fast_cert | s entries fallback_cert];
@@ -72009,7 +72017,11 @@ Section McpLivenessProofs.
          (exists s entries cert,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
-            MMsgFallbackCommitQC s entries cert)))).
+            MMsgFallbackCommitQC s entries cert) \/
+         (exists cert chunks,
+            erm_message
+              (effective_received_message (tp_src p) (tp_body p)) =
+            MMsgRecoveryBundle cert chunks)))).
   Proof.
     intros Hexec Hhonest Hin Hcompleted.
     destruct ev as [event_time ev_kind].
@@ -72225,16 +72237,17 @@ Section McpLivenessProofs.
     In ev tr ->
     mcp_event_outputs v (MOutputCompleted slot_no) ev ->
     In dst validators ->
-    exists p_out,
+    exists p_out retained chunks,
       @sent_in_trace McpTimedParamsT p_out tr /\
       In p_out (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p_out = v /\
       tp_src p_out = v /\
       tp_dst p_out = dst /\
+      tp_body p_out = MMsgRecoveryBundle retained chunks /\
       ((exists s entries cert,
-          tp_body p_out = MMsgFastCommitQC s entries cert) \/
+          retained = RetainedFastCommitCertificate s entries cert) \/
        (exists s entries cert,
-          tp_body p_out = MMsgFallbackCommitQC s entries cert)) /\
+          retained = RetainedFallbackCommitCertificate s entries cert)) /\
       tp_sent_at p_out = te_time ev.
   Proof.
     intros Hexec Hhonest Hin Hcompleted Hdst.
@@ -72267,7 +72280,8 @@ Section McpLivenessProofs.
         (@mcp_honest_input_handler_completed_output_broadcasts_commit_evidence
            v dst inp st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [Hsent Hcommit_kind]].
+        as [commit_msg [retained [chunks
+          [Hsent [Hrecovery Hcommit_kind]]]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id v sent new_packets next_id_after
@@ -72287,7 +72301,7 @@ Section McpLivenessProofs.
         simpl.
         exact Hp_in.
       }
-      exists p_out.
+      exists p_out, retained, chunks.
       repeat split.
       {
         unfold sent_in_trace.
@@ -72313,20 +72327,11 @@ Section McpLivenessProofs.
         exact Hdst_packet.
       }
       {
-        destruct Hcommit_kind as [[s [entries [cert Hcommit]]]
-          | [s [entries [cert Hcommit]]]].
-        {
-          left.
-          exists s, entries, cert.
-          rewrite Hbody.
-          exact Hcommit.
-        }
-        {
-          right.
-          exists s, entries, cert.
-          rewrite Hbody.
-          exact Hcommit.
-        }
+        rewrite Hbody.
+        exact Hrecovery.
+      }
+      {
+        exact Hcommit_kind.
       }
       {
         exact Hsent_at.
@@ -72356,7 +72361,8 @@ Section McpLivenessProofs.
            (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
            st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [Hsent [_Hactive Hcommit_kind]]].
+        as [commit_msg [retained [chunks
+          [Hsent [_Hactive [Hrecovery Hcommit_kind]]]]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
@@ -72376,7 +72382,7 @@ Section McpLivenessProofs.
         simpl.
         exact Hp_in.
       }
-      exists p_out.
+      exists p_out, retained, chunks.
       repeat split.
       {
         unfold sent_in_trace.
@@ -72404,20 +72410,11 @@ Section McpLivenessProofs.
         exact Hdst_packet.
       }
       {
-        destruct Hcommit_kind as [[s [entries [cert Hcommit]]]
-          | [s [entries [cert Hcommit]]]].
-        {
-          left.
-          exists s, entries, cert.
-          rewrite Hbody.
-          exact Hcommit.
-        }
-        {
-          right.
-          exists s, entries, cert.
-          rewrite Hbody.
-          exact Hcommit.
-        }
+        rewrite Hbody.
+        exact Hrecovery.
+      }
+      {
+        exact Hcommit_kind.
       }
       {
         exact Hsent_at.
@@ -72433,18 +72430,23 @@ Section McpLivenessProofs.
     In ev tr ->
     mcp_event_outputs v (MOutputCompleted slot_no) ev ->
     In dst validators ->
-    exists p_out,
+    exists p_out retained chunks,
       @sent_in_trace McpTimedParamsT p_out tr /\
       In p_out (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p_out = v /\
       tp_src p_out = v /\
       tp_dst p_out = dst /\
+      tp_body p_out = MMsgRecoveryBundle retained chunks /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained chunks = true /\
       ((exists s entries cert,
-          tp_body p_out = MMsgFastCommitQC s entries cert /\
+          retained = RetainedFastCommitCertificate s entries cert /\
           valid_fast_commit_certificate s entries cert = true /\
           slot_number s = slot_no) \/
        (exists s entries cert,
-          tp_body p_out = MMsgFallbackCommitQC s entries cert /\
+          retained = RetainedFallbackCommitCertificate s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
@@ -72484,8 +72486,9 @@ Section McpLivenessProofs.
         (@mcp_honest_input_handler_completed_output_broadcasts_valid_commit_evidence
            v dst inp st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [opened
-          [_Hinput [Hopened_output [Hcommit_slot [Hsent Hcommit_kind]]]]]].
+        as [commit_msg [opened [retained [chunks
+          [_Hinput [Hopened_output [Hcommit_slot [Hsent
+            [Hrecovery [Hbundle Hcommit_kind]]]]]]]]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id v sent new_packets next_id_after
@@ -72536,7 +72539,7 @@ Section McpLivenessProofs.
           }
         }
       }
-      exists p_out.
+      exists p_out, retained, chunks.
       repeat split.
       {
         unfold sent_in_trace.
@@ -72562,29 +72565,14 @@ Section McpLivenessProofs.
         exact Hdst_packet.
       }
       {
-        destruct Hcommit_kind as
-          [[s [entries [cert [Hcommit [Hvalid_cert Hslot_no]]]]]
-          | [s [entries [cert [Hcommit [Hvalid_cert Hslot_no]]]]]].
-        {
-          left.
-          exists s, entries, cert.
-          split.
-          {
-            rewrite Hbody.
-            exact Hcommit.
-          }
-          split; assumption.
-        }
-        {
-          right.
-          exists s, entries, cert.
-          split.
-          {
-            rewrite Hbody.
-            exact Hcommit.
-          }
-          split; assumption.
-        }
+        rewrite Hbody.
+        exact Hrecovery.
+      }
+      {
+        exact Hbundle.
+      }
+      {
+        exact Hcommit_kind.
       }
       {
         exact Hsent_at.
@@ -72617,7 +72605,8 @@ Section McpLivenessProofs.
            (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
            st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [Hsent [Hactive Hcommit_kind]]].
+        as [commit_msg [retained [chunks
+          [Hsent [Hactive [Hrecovery [Hbundle Hcommit_kind]]]]]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
@@ -72668,7 +72657,7 @@ Section McpLivenessProofs.
           exact Hopened_output.
         }
       }
-      exists p_out.
+      exists p_out, retained, chunks.
       repeat split.
       {
         unfold sent_in_trace.
@@ -72696,29 +72685,14 @@ Section McpLivenessProofs.
         exact Hdst_packet.
       }
       {
-        destruct Hcommit_kind as
-          [[s [entries [cert [Hcommit [Hvalid_cert Hslot_no]]]]]
-          | [s [entries [cert [Hcommit [Hvalid_cert Hslot_no]]]]]].
-        {
-          left.
-          exists s, entries, cert.
-          split.
-          {
-            rewrite Hbody.
-            exact Hcommit.
-          }
-          split; assumption.
-        }
-        {
-          right.
-          exists s, entries, cert.
-          split.
-          {
-            rewrite Hbody.
-            exact Hcommit.
-          }
-          split; assumption.
-        }
+        rewrite Hbody.
+        exact Hrecovery.
+      }
+      {
+        exact Hbundle.
+      }
+      {
+        exact Hcommit_kind.
       }
       {
         exact Hsent_at.
@@ -72749,18 +72723,23 @@ Section McpLivenessProofs.
     In dst validators ->
     GST <= te_time ev ->
     gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net ->
-    exists p_out delivered_packet deliver_ev outputs new_packets,
+    exists p_out retained chunks delivered_packet deliver_ev outputs new_packets,
       @sent_in_trace McpTimedParamsT p_out tr /\
       In p_out (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p_out = v /\
       tp_src p_out = v /\
       tp_dst p_out = dst /\
+      tp_body p_out = MMsgRecoveryBundle retained chunks /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained chunks = true /\
       ((exists s entries cert,
-          tp_body p_out = MMsgFastCommitQC s entries cert /\
+          retained = RetainedFastCommitCertificate s entries cert /\
           valid_fast_commit_certificate s entries cert = true /\
           slot_number s = slot_number target_slot) \/
        (exists s entries cert,
-          tp_body p_out = MMsgFallbackCommitQC s entries cert /\
+          retained = RetainedFallbackCommitCertificate s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
@@ -72782,26 +72761,26 @@ Section McpLivenessProofs.
       (@mcp_completion_event_broadcasts_valid_commit_evidence_packet
          tr net v dst ev (slot_number target_slot)
          Hexec Hhonest_v Hin Hcompleted Hdst_in)
-      as [p_out [Hsent [Hp_event [Hsender [Hsrc [Hdst
-        [Hbody [Hsent_at Hpacket_opened]]]]]]]].
+      as [p_out [retained [chunks [Hsent [Hp_event [Hsender [Hsrc [Hdst
+        [Hrecovery [Hbundle [Hbody [Hsent_at Hpacket_opened]]]]]]]]]]]].
     assert
       (Hpacket_slot_number :
         slot_number (mcp_message_slot (tp_body p_out)) =
         slot_number target_slot).
     {
-      destruct Hbody as
-        [[s [entries [cert [Hmessage [Hvalid Hslot_number]]]]]
-        | [s [entries [cert [Hmessage [Hvalid Hslot_number]]]]]].
+      rewrite Hrecovery.
+      pose proof Hbody as Hbody_slot.
+      destruct Hbody_slot as
+        [[s [entries [cert [Hretained [Hvalid Hslot_number]]]]]
+        | [s [entries [cert [Hretained [Hvalid Hslot_number]]]]]].
       {
-        pose proof (f_equal mcp_message_slot Hmessage) as Hmessage_slot.
-        simpl in Hmessage_slot.
-        rewrite Hmessage_slot.
+        subst retained.
+        simpl.
         exact Hslot_number.
       }
       {
-        pose proof (f_equal mcp_message_slot Hmessage) as Hmessage_slot.
-        simpl in Hmessage_slot.
-        rewrite Hmessage_slot.
+        subst retained.
+        simpl.
         exact Hslot_number.
       }
     }
@@ -72863,12 +72842,15 @@ Section McpLivenessProofs.
       rewrite Hsent_at.
       exact Hdeadline_reached.
     }
-    exists p_out, delivered_packet, deliver_ev, outputs, new_packets.
+    exists p_out, retained, chunks,
+      delivered_packet, deliver_ev, outputs, new_packets.
     split; [ exact Hsent | ].
     split; [ exact Hp_event | ].
     split; [ exact Hsender | ].
     split; [ exact Hsrc | ].
     split; [ exact Hdst | ].
+    split; [ exact Hrecovery | ].
+    split; [ exact Hbundle | ].
     split; [ exact Hbody | ].
     split; [ exact Hpacket_slot | ].
     split; [ exact Hsent_at | ].
