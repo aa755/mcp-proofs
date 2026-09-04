@@ -1675,18 +1675,17 @@ Section McpProtocol.
 
   (**
     A recovery bundle is the transferable commit proof together with the
-    DA symbols that made recovery possible at its sender.  This admission test
-    checks the certificate and the claimed chunk quorum.  The receive handler
-    independently validates each supplied chunk before storing it, and the
-    final readiness check below is run over that validated local store.  Thus
-    malformed or wrong-slot extras can make a Byzantine bundle admissible, but
-    cannot contribute to finalization.
+    DA symbols that made recovery possible at its sender.  The receiver checks
+    the certificate, validates every supplied symbol, and checks that the
+    bundle reaches the erasure-code threshold.  Wrong-slot extras are harmless:
+    [entry_chunk_quorum_reached] counts only symbols matching each certified
+    entry.
   *)
   Definition recovery_bundle_valid
       (cert : RetainedFinalizationCertificate)
       (chunks : list ChunkMessage) : bool :=
-    let _chunk_verifier := valid_chunk_message in
     retained_finalization_certificate_valid cert &&
+    List.forallb valid_chunk_message chunks &&
     entries_chunk_quorums_reached
       (retained_finalization_entries cert) chunks.
 
