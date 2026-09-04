@@ -69972,6 +69972,11 @@ Section McpLivenessProofs.
     retained_finalization_certificate_valid
       validators sign_fallback_entry sign_commit_entries
       valid_commit_vote valid_fast_commit_certificate cert = true /\
+    recovery_bundle_valid
+      validators sign_fallback_entry sign_commit_entries
+      valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+      cert (mss_chunks (get_slot_state (retained_finalization_slot cert) st)) =
+      true /\
     slot_no = slot_number (retained_finalization_slot cert) /\
     In (dst, retained_finalization_recovery_message cert st) sent.
   Proof.
@@ -69989,6 +69994,12 @@ Section McpLivenessProofs.
       split.
       {
         exact Hvalid.
+      }
+      split.
+      {
+        unfold recovery_bundle_valid.
+        rewrite Hvalid, _Hchunks.
+        reflexivity.
       }
       split.
       {
@@ -70024,6 +70035,11 @@ Section McpLivenessProofs.
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate cert = true /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        cert (mss_chunks (get_slot_state (retained_finalization_slot cert) st)) =
+        true /\
       slot_no = slot_number (retained_finalization_slot cert) /\
       In (dst, retained_finalization_recovery_message cert st) sent.
   Proof.
@@ -70062,6 +70078,12 @@ Section McpLivenessProofs.
     }
     split.
     {
+      unfold recovery_bundle_valid.
+      rewrite Hvalid, _Hchunks.
+      reflexivity.
+    }
+    split.
+    {
       eapply mcp_liveness_finalize_retained_certificate_completed_slot;
         eauto.
     }
@@ -70088,6 +70110,13 @@ Section McpLivenessProofs.
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate cert = true /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        cert
+        (mss_chunks
+           (get_slot_state
+              (retained_finalization_slot cert) recovery_state)) = true /\
       slot_no = slot_number (retained_finalization_slot cert) /\
       In (dst, retained_finalization_recovery_message cert recovery_state) sent.
   Proof.
@@ -70115,10 +70144,11 @@ Section McpLivenessProofs.
          s (put_slot_state s slot_state' st)
          slot_no dst
          Hretry Hcompleted Hdst)
-      as [cert [_Hcert [Hcert_slot [Hvalid [Hslot Hsent]]]]].
+      as [cert [_Hcert [Hcert_slot [Hvalid [Hbundle [Hslot Hsent]]]]]].
     exists cert, (put_slot_state s slot_state' st).
     split; [ exact Hcert_slot | ].
     split; [ exact Hvalid | ].
+    split; [ exact Hbundle | ].
     split; [ exact Hslot | ].
     apply List.in_app_iff.
     right.
@@ -70148,6 +70178,13 @@ Section McpLivenessProofs.
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate retained = true /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained
+        (mss_chunks
+           (get_slot_state
+              (retained_finalization_slot retained) recovery_state)) = true /\
       slot_no = slot_number (retained_finalization_slot retained) /\
       In
         (dst, retained_finalization_recovery_message retained recovery_state)
@@ -70226,6 +70263,12 @@ Section McpLivenessProofs.
           }
           split.
           {
+            unfold retained_finalization_recovery_ready in Hready.
+            unfold recovery_bundle_valid.
+            exact Hready.
+          }
+          split.
+          {
             reflexivity.
           }
           {
@@ -70291,7 +70334,8 @@ Section McpLivenessProofs.
          v dst inp st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
       as [retained [opened [recovery_state
-        [_Hinput [_Hretained_slot [_Hopened [Hvalid [Hslot Hsent]]]]]]]].
+        [_Hinput [_Hretained_slot [_Hopened
+          [Hvalid [_Hbundle [Hslot Hsent]]]]]]]]].
     exists
       (retained_finalization_recovery_message retained recovery_state),
       retained,
@@ -70359,7 +70403,8 @@ Section McpLivenessProofs.
          v dst inp st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
       as [retained [opened [recovery_state
-        [Hinput [Hretained_slot [Hopened [Hvalid [Hslot Hsent]]]]]]]].
+        [Hinput [Hretained_slot [Hopened
+          [Hvalid [_Hbundle [Hslot Hsent]]]]]]]]].
     exists
       (retained_finalization_recovery_message retained recovery_state),
       opened,
@@ -70448,6 +70493,13 @@ Section McpLivenessProofs.
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate retained = true /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained
+        (mss_chunks
+           (get_slot_state
+              (retained_finalization_slot retained) recovery_state)) = true /\
       slot_no = slot_number (retained_finalization_slot retained) /\
       In
         (dst, retained_finalization_recovery_message retained recovery_state)
@@ -70490,7 +70542,7 @@ Section McpLivenessProofs.
              (outputs:=outs) (sent:=sent)
              slot_no Hhandler (ltac:(simpl; tauto)) Hcompleted Hdst)
           as [retained [recovery_state
-            [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+            [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
         exists retained, recovery_state.
         repeat split; try assumption.
         rewrite Hretained_slot.
@@ -70573,7 +70625,7 @@ Section McpLivenessProofs.
                (st':=st') initial_sent (sent:=sent) (outputs:=outs)
                slot_no Hhandler Hno_completed Hcompleted Hdst)
             as [retained [recovery_state
-              [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+              [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
           exists retained, recovery_state.
           repeat split; try assumption.
           rewrite Hretained_slot.
@@ -70617,7 +70669,7 @@ Section McpLivenessProofs.
                (st':=st') initial_sent (sent:=sent) (outputs:=outs)
                slot_no Hhandler Hno_completed Hcompleted Hdst)
             as [retained [recovery_state
-              [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+              [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
           exists retained, recovery_state.
           repeat split; try assumption.
           rewrite Hretained_slot.
@@ -70662,7 +70714,7 @@ Section McpLivenessProofs.
              (st':=st') initial_sent (sent:=sent) (outputs:=outs)
              slot_no Hhandler Hno_completed Hcompleted Hdst)
           as [retained [recovery_state
-            [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+            [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
         exists retained, recovery_state.
         repeat split; try assumption.
         rewrite Hretained_slot.
@@ -70784,7 +70836,7 @@ Section McpLivenessProofs.
                      (commit_vote_slot commit_vote) slot_state st))
                (st':=st') (outs:=cert_outputs) (sent:=sent) slot_no dst
                Hprocess Hcompleted Hdst)
-            as [Hvalid_cert [Hslot Hsent]].
+            as [Hvalid_cert [Hbundle [Hslot Hsent]]].
           exists retained,
             (remember_finalization_certificate retained
                (put_slot_state
@@ -71035,7 +71087,8 @@ Section McpLivenessProofs.
       (@mcp_honest_net_handler_completed_output_retained_certificate
          now me src dst msg st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [recovery_state [Hactive [_Hvalid [_Hslot Hsent]]]]].
+      as [retained [recovery_state
+        [Hactive [_Hvalid [_Hbundle [_Hslot Hsent]]]]]].
     exists
       (retained_finalization_recovery_message retained recovery_state),
       retained,
@@ -71431,15 +71484,20 @@ Section McpLivenessProofs.
       now me src msg st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists commit_msg,
+    exists commit_msg retained chunks,
       In (dst, commit_msg) sent /\
       active_participating (mcp_message_slot commit_msg) st = true /\
+      commit_msg = MMsgRecoveryBundle retained chunks /\
+      recovery_bundle_valid
+        validators sign_fallback_entry sign_commit_entries
+        valid_chunk_message valid_commit_vote valid_fast_commit_certificate
+        retained chunks = true /\
       ((exists s entries cert,
-          commit_msg = MMsgFastCommitQC s entries cert /\
+          retained = RetainedFastCommitCertificate s entries cert /\
           valid_fast_commit_certificate s entries cert = true /\
           slot_number s = slot_no) \/
        (exists s entries cert,
-          commit_msg = MMsgFallbackCommitQC s entries cert /\
+          retained = RetainedFallbackCommitCertificate s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
@@ -71451,13 +71509,21 @@ Section McpLivenessProofs.
       (@mcp_honest_net_handler_completed_output_retained_certificate
          now me src dst msg st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [Hactive [Hvalid [Hslot Hsent]]]].
-    exists (retained_finalization_message retained).
+      as [retained [recovery_state
+        [Hactive [Hvalid [Hbundle [Hslot Hsent]]]]]].
+    exists
+      (retained_finalization_recovery_message retained recovery_state),
+      retained,
+      (mss_chunks
+         (get_slot_state
+            (retained_finalization_slot retained) recovery_state)).
     split; [ exact Hsent | ].
     split.
     {
       destruct retained; simpl in *; exact Hactive.
     }
+    split; [ reflexivity | ].
+    split; [ exact Hbundle | ].
     destruct retained as [s entries cert | s entries cert]; simpl in *.
     {
       left.
