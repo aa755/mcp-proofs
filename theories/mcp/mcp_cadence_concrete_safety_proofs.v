@@ -38961,6 +38961,20 @@ Section CadenceConcreteSafety.
       }
     }
     assert
+      (Hmvba_signatures_safe_end :
+        forall v current now s mb cert,
+          In current tr ->
+          @event_input CadenceConcreteTimedParamsT
+            v (CInputMvbaDecision now s mb cert) current ->
+          @MetaBlock_R Validator Root Sig Sig
+            (cadence_safe_signature_relation
+              (cadence_concrete_signature_safe tr (tn_time net))) mb mb).
+    {
+      intros v current now s mb cert Hin Hinput.
+      eapply cadence_public_mvba_preserves_signatures; eauto.
+      eapply event_time_in_initialized_execution_le; eauto.
+    }
+    assert
       (Htrace : cadence_trace_signatures_safe tr (tn_time net)).
     {
       eapply cadence_initialized_trace_signatures_safe.
@@ -38974,7 +38988,7 @@ Section CadenceConcreteSafety.
         exact Hexec.
       }
       {
-        exact (cadence_public_mvba_preserves_signatures Henv).
+        exact Hmvba_signatures_safe_end.
       }
     }
     assert
@@ -39036,7 +39050,7 @@ Section CadenceConcreteSafety.
         exact (cadence_public_mvba_agreement Henv).
       }
       {
-        exact (cadence_public_mvba_preserves_signatures Henv).
+        exact Hmvba_signatures_safe_end.
       }
       {
         exact (cadence_public_acs_decisions_valid Henv).

@@ -2221,13 +2221,14 @@ Section McpCadencePublicSafetyStatement.
       the entire decided meta-block to equal an earlier Cadence proposal.
     *)
     cadence_public_mvba_preserves_signatures :
-      forall v ev now s mb cert,
+      forall v ev now s mb cert t,
         In ev tr ->
         @event_input CadencePublicTimedParamsT
           v (CInputMvbaDecision now s mb cert) ev ->
+        te_time ev <= t ->
         @MetaBlock_R Validator Root Sig Sig
           (cadence_safe_signature_relation
-            (cadence_concrete_signature_safe tr (tn_time net))) mb mb;
+            (cadence_concrete_signature_safe tr t)) mb mb;
     (**
       The DA decoder returns a proposer signature already carried by one of
       its chunk inputs.  Erasure-code reconstruction may combine chunk data,

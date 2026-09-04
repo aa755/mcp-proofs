@@ -985,16 +985,31 @@ Section McpCadenceProtocolProofs.
         inversion Hhandler; subst; simpl; lia.
       }
       destruct
-        (finalization_certificate_for
-           s
+        (ready_finalization_certificate_for
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate s
+           (open_slot_and_skip_lower s st)
            (mls_finalization_certificates
               (add_open_slot s st))) as [retained|].
       {
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries valid_commit_vote
-             valid_fast_commit_certificate retained);
+             valid_fast_commit_certificate retained).
+        {
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate retained
+               (open_slot_and_skip_lower s st));
+            inversion Hhandler; subst;
+            cbn [finalize_retained_certificate emit_finalization_outputs
+              mcp_completed_output_count];
+            lia.
+        }
+        {
           inversion Hhandler; subst; simpl; lia.
+        }
       }
       inversion Hhandler; subst; simpl; lia.
     }
