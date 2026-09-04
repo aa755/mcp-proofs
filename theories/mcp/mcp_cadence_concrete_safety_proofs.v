@@ -21901,6 +21901,193 @@ Section CadenceConcreteSafety.
     exact Hpath.
   Qed.
 
+  Lemma cadence_chunk_broadcasts_send_no_fallback_vote
+      (chunks : list ChunkMessageT) (dst : Validator)
+      (vote : FallbackVoteMessageT) :
+    ~ In (dst, (MMsgFallbackVote vote : McpMessageT))
+        (chunk_broadcasts validators chunks).
+  Proof.
+    induction chunks as [|chunk rest IH]; simpl [chunk_broadcasts].
+    {
+      exact (fun Hin => Hin).
+    }
+    intro Hin.
+    apply List.in_app_iff in Hin as [Hin | Hin].
+    {
+      eapply
+        (cadence_broadcast_sends_no_fallback_vote
+          dst (msg := MMsgChunk chunk) vote).
+      {
+        intros candidate Heq; discriminate Heq.
+      }
+      exact Hin.
+    }
+    exact (IH Hin).
+  Qed.
+
+  Lemma cadence_try_emit_pending_fallback_commit_sends_no_fallback_vote
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT))
+      (dst : Validator) (vote : FallbackVoteMessageT) :
+    try_emit_pending_fallback_commit
+      validators decrypt_share cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries me s slot_state =
+      (slot_state', sent) ->
+    ~ In (dst, (MMsgFallbackVote vote : McpMessageT)) sent.
+  Proof.
+    unfold try_emit_pending_fallback_commit.
+    destruct (mss_pending_mvba_decision slot_state) as [mb |]; simpl.
+    {
+      case_bool_decide; simpl.
+      {
+        destruct
+          (fallback_commit_assigned_chunks
+            me (metablock_evidence mb) (mss_chunks slot_state))
+          as [chunks |]; intro Hstep; inversion Hstep; subst; clear Hstep.
+        2: exact (fun Hin => Hin).
+        intro Hin.
+        apply List.in_app_iff in Hin as [Hin | Hin].
+        {
+          exact
+            (cadence_chunk_broadcasts_send_no_fallback_vote
+              chunks dst vote Hin).
+        }
+        eapply
+          (cadence_broadcast_sends_no_fallback_vote
+            dst (msg := MMsgFallbackCommitVote _) vote).
+        {
+          intros candidate Heq; discriminate Heq.
+        }
+        exact Hin.
+      }
+      intro Hstep; inversion Hstep; subst; exact (fun Hin => Hin).
+    }
+    intro Hstep; inversion Hstep; subst; exact (fun Hin => Hin).
+  Qed.
+
+  Lemma cadence_process_retained_finalization_sends_no_fallback_vote
+      (cert : RetainedFinalizationCertificate)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (dst : Validator) (vote : FallbackVoteMessageT) :
+    process_retained_finalization_certificate
+      validators recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate cert st =
+      (outputs, st', sent) ->
+    ~ In (dst, (MMsgFallbackVote vote : McpMessageT)) sent.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate cert st).
+    {
+      apply cadence_finalize_retained_certificate_sends_no_fallback_vote.
+    }
+    intro Hstep; inversion Hstep; subst; clear Hstep.
+    eapply
+      (cadence_broadcast_sends_no_fallback_vote
+        dst (msg := retained_finalization_message cert) vote).
+    {
+      intros candidate Heq; destruct cert; discriminate Heq.
+    }
+  Qed.
+
+  Lemma cadence_retry_retained_finalization_sends_no_fallback_vote
+      (s : SlotT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (dst : Validator) (vote : FallbackVoteMessageT) :
+    retry_retained_finalization
+      validators recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate s st =
+      (outputs, st', sent) ->
+    ~ In (dst, (MMsgFallbackVote vote : McpMessageT)) sent.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    {
+      intro Hstep; inversion Hstep; subst; exact (fun Hin => Hin).
+    }
+    destruct (slot_skipped s st); simpl.
+    {
+      intro Hstep; inversion Hstep; subst; exact (fun Hin => Hin).
+    }
+    destruct
+      (ready_finalization_certificate_for
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate s st
+        (mls_finalization_certificates st)) as [cert |]; simpl.
+    2: {
+      intro Hstep; inversion Hstep; subst; exact (fun Hin => Hin).
+    }
+    destruct
+      (retained_finalization_recovery_ready
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate cert st); simpl.
+    2: {
+      intro Hstep; inversion Hstep; subst; exact (fun Hin => Hin).
+    }
+    apply cadence_finalize_retained_certificate_sends_no_fallback_vote.
+  Qed.
+
+  Lemma cadence_continue_after_chunk_progress_fallback_vote_from_base
+      (me : Validator) (s : SlotT)
+      (base_outputs : list McpOutputT) (base_state : McpLocalStateT)
+      (base_sent : list (Validator * McpMessageT))
+      (outputs : list McpOutputT) (st' : McpLocalStateT)
+      (sent : list (Validator * McpMessageT))
+      (dst : Validator) (vote : FallbackVoteMessageT) :
+    continue_after_chunk_progress
+      (MvbaCert := MvbaCert)
+      validators decrypt_share recover_proposals
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate me s
+      (base_outputs, base_state, base_sent) = (outputs, st', sent) ->
+    In (dst, (MMsgFallbackVote vote : McpMessageT)) sent ->
+    In (dst, MMsgFallbackVote vote) base_sent.
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+        validators decrypt_share cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries me s
+        (get_slot_state s base_state))
+      as [slot_state' fallback_sent] eqn:Hfallback.
+    destruct
+      (retry_retained_finalization
+        validators recover_proposals cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate s
+        (put_slot_state s slot_state' base_state))
+      as [[recovery_outputs recovery_state] recovery_sent] eqn:Hretry.
+    intros Hcontinue Hin.
+    inversion Hcontinue; subst; clear Hcontinue.
+    apply List.in_app_iff in Hin as [Hin | Hin].
+    {
+      exact Hin.
+    }
+    apply List.in_app_iff in Hin as [Hin | Hin].
+    {
+      exfalso.
+      eapply cadence_try_emit_pending_fallback_commit_sends_no_fallback_vote;
+        eauto.
+    }
+    {
+      exfalso.
+      eapply cadence_retry_retained_finalization_sends_no_fallback_vote;
+        eauto.
+    }
+  Qed.
+
   Lemma cadence_honest_net_handler_sent_fallback_sets_path
       (gap : nat) (now : LocalTime) (me src dst : Validator)
       (msg : McpMessageT)
@@ -21940,7 +22127,8 @@ Section CadenceConcreteSafety.
       [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
        qc_slot entries cert | incoming_fallback_vote |
        incoming_fallback_commit_vote | fallback_qc_slot fallback_entries
-       fallback_cert | commit_slot commit_mb commit_cert |
+       fallback_cert | recovery_cert recovery_chunks |
+       commit_slot commit_mb commit_cert |
        original_src buffered];
       simpl in Hordinary, Hhandler.
     {
@@ -21948,12 +22136,60 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          inversion Hhandler; subst st' outputs sent; clear Hhandler.
-          contradiction.
+          set
+            (chunk_slot :=
+              chunk_header_slot (chunk_message_header chunk)) in *.
+          set
+            (recorded_state :=
+              put_slot_state chunk_slot
+                (record_chunk
+                  (bool_decide (now <= slot_deadline chunk_slot)) chunk
+                  (get_slot_state chunk_slot st)) st) in *.
+          destruct (active_participating chunk_slot st) eqn:Hactive.
+          {
+            change
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me chunk_slot
+                ([], recorded_state, []) = (outputs, st', sent))
+              in Hhandler.
+            exfalso.
+            exact
+              (cadence_continue_after_chunk_progress_fallback_vote_from_base
+                me chunk_slot [] recorded_state [] dst vote Hhandler Hin).
+          }
+          {
+            inversion Hhandler; subst; contradiction.
+          }
         }
         {
-          inversion Hhandler; subst.
-          contradiction.
+          set
+            (chunk_slot :=
+              chunk_header_slot (chunk_message_header chunk)) in *.
+          destruct (active_participating chunk_slot st) eqn:Hactive.
+          {
+            change
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me chunk_slot
+                ([], st, []) = (outputs, st', sent))
+              in Hhandler.
+            exfalso.
+            exact
+              (cadence_continue_after_chunk_progress_fallback_vote_from_base
+                me chunk_slot [] st [] dst vote Hhandler Hin).
+          }
+          {
+            inversion Hhandler; subst; contradiction.
+          }
         }
       }
       {
@@ -21968,11 +22204,19 @@ Section CadenceConcreteSafety.
         contradiction.
       }
       set (slot_state0 := get_slot_state (vote_message_slot incoming_vote) st).
+      set
+        (eligible_for_vote :=
+          bool_decide
+            (now <= slot_deadline (vote_message_slot incoming_vote))).
       set (slot_state :=
         if vote_seen incoming_vote (mss_votes slot_state0)
         then slot_state0
-        else record_vote incoming_vote slot_state0).
+        else
+          record_vote incoming_vote
+            (record_valid_vote_chunks valid_chunk_message eligible_for_vote
+              (vote_message_chunks incoming_vote) slot_state0)).
       fold slot_state0 in Hhandler.
+      fold eligible_for_vote in Hhandler.
       fold slot_state in Hhandler.
       destruct
         (cadence_try_fast_metablock
@@ -21983,17 +22227,24 @@ Section CadenceConcreteSafety.
         {
           destruct
             (process_fast_metablock_and_due_mvba
+              (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
               validators gap decrypt_share recover_proposals
-      cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_mvba_input
+              cadence_validator_sign_commit_entries
+              cadence_valid_fast_metablock cadence_valid_commit_vote
+              cadence_valid_mvba_input
               cadence_try_fallback_metablock
               me now (vote_message_slot incoming_vote) fast_mb slot_state)
             as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
-          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          pose proof
+            (cadence_continue_after_chunk_progress_fallback_vote_from_base
+              me (vote_message_slot incoming_vote) fast_outputs
+              (put_slot_state
+                (vote_message_slot incoming_vote) slot_state' st)
+              fast_sent dst vote Hhandler Hin) as Hin_fast.
           exfalso.
           eapply
             cadence_process_fast_metablock_and_due_mvba_sends_no_fallback_vote;
-            eauto.
+            [exact Hprocess | exact Hin_fast].
         }
         {
           destruct
@@ -22009,15 +22260,28 @@ Section CadenceConcreteSafety.
               me now (vote_message_slot incoming_vote)
               (put_slot_state (vote_message_slot incoming_vote) slot_state st))
             as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
-          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          pose proof
+            (cadence_continue_after_chunk_progress_fallback_vote_from_base
+              me (vote_message_slot incoming_vote) phase_outputs phase_state
+              phase_sent dst vote Hhandler Hin) as Hin_phase.
+          pose proof
+            (cadence_continue_after_chunk_progress_path_vote
+              me (vote_message_slot incoming_vote)
+              (fallback_vote_slot vote) phase_outputs phase_state phase_sent
+              Hhandler) as Hcontinue_path.
           destruct
             (cadence_slot_phase_sent_fallback_vote_facts
               gap me dst now (vote_message_slot incoming_vote)
               (put_slot_state (vote_message_slot incoming_vote) slot_state st)
               (st':=phase_state) (outputs:=phase_outputs)
-              (sent:=phase_sent) vote Hphase Hin)
+              (sent:=phase_sent) vote Hphase Hin_phase)
             as [Hpath [_ Hvoter]].
-          split; assumption.
+          split.
+          {
+            rewrite Hcontinue_path.
+            exact Hpath.
+          }
+          exact Hvoter.
         }
       }
       {
@@ -22034,15 +22298,28 @@ Section CadenceConcreteSafety.
             me now (vote_message_slot incoming_vote)
             (put_slot_state (vote_message_slot incoming_vote) slot_state st))
           as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
-        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        pose proof
+          (cadence_continue_after_chunk_progress_fallback_vote_from_base
+            me (vote_message_slot incoming_vote) phase_outputs phase_state
+            phase_sent dst vote Hhandler Hin) as Hin_phase.
+        pose proof
+          (cadence_continue_after_chunk_progress_path_vote
+            me (vote_message_slot incoming_vote)
+            (fallback_vote_slot vote) phase_outputs phase_state phase_sent
+            Hhandler) as Hcontinue_path.
         destruct
           (cadence_slot_phase_sent_fallback_vote_facts
             gap me dst now (vote_message_slot incoming_vote)
             (put_slot_state (vote_message_slot incoming_vote) slot_state st)
             (st':=phase_state) (outputs:=phase_outputs)
-            (sent:=phase_sent) vote Hphase Hin)
+            (sent:=phase_sent) vote Hphase Hin_phase)
           as [Hpath [_ Hvoter]].
-        split; assumption.
+        split.
+        {
+          rewrite Hcontinue_path.
+          exact Hpath.
+        }
+        exact Hvoter.
       }
     }
     {
@@ -22084,23 +22361,32 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          inversion Hhandler; subst sent.
-          exfalso.
-          eapply
-            (cadence_broadcast_sends_no_fallback_vote
-              dst
-              (msg:=MMsgFastCommitQC
+          set
+            (retained :=
+              (RetainedFastCommitCertificate
                 (commit_vote_slot incoming_commit_vote)
-                (commit_vote_entries incoming_commit_vote)
-                fast_cert)
-              vote).
-          {
-            intros candidate Heq.
-            discriminate Heq.
-          }
-          {
-            exact Hin.
-          }
+                (commit_vote_entries incoming_commit_vote) fast_cert :
+               @RetainedFinalizationCertificate
+                 Validator Root Share Sig FastCommitCertT)) in *.
+          set
+            (base :=
+              remember_finalization_certificate retained
+                (put_slot_state
+                  (commit_vote_slot incoming_commit_vote) slot_state st)) in *.
+          destruct
+            (process_retained_finalization_certificate
+              (MvbaCert := MvbaCert)
+              validators recover_proposals
+              cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries
+              cadence_valid_commit_vote
+              cadence_valid_fast_commit_certificate retained base)
+            as [[retained_outputs retained_state] retained_sent]
+            eqn:Hprocess.
+          inversion Hhandler; subst sent; clear Hhandler.
+          exfalso.
+          eapply cadence_process_retained_finalization_sends_no_fallback_vote;
+            [exact Hprocess | exact Hin].
         }
         {
           inversion Hhandler; subst.
@@ -22118,8 +22404,7 @@ Section CadenceConcreteSafety.
         destruct (active_participating qc_slot st) eqn:Hactive.
         {
           exfalso.
-          eapply
-            cadence_finalize_retained_certificate_sends_no_fallback_vote.
+          eapply cadence_process_retained_finalization_sends_no_fallback_vote.
           {
             exact Hhandler.
           }
@@ -22209,8 +22494,7 @@ Section CadenceConcreteSafety.
           contradiction.
         }
         exfalso.
-        eapply
-          cadence_finalize_retained_certificate_sends_no_fallback_vote.
+        eapply cadence_process_retained_finalization_sends_no_fallback_vote.
         {
           exact Hhandler.
         }
@@ -22229,8 +22513,7 @@ Section CadenceConcreteSafety.
         destruct (active_participating fallback_qc_slot st) eqn:Hactive.
         {
           exfalso.
-          eapply
-            cadence_finalize_retained_certificate_sends_no_fallback_vote.
+          eapply cadence_process_retained_finalization_sends_no_fallback_vote.
           {
             exact Hhandler.
           }
@@ -22246,6 +22529,25 @@ Section CadenceConcreteSafety.
       {
         inversion Hhandler; subst.
         contradiction.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        destruct
+          (active_participating
+            (retained_finalization_slot recovery_cert) st) eqn:Hactive.
+        {
+          exfalso.
+          eapply cadence_process_retained_finalization_sends_no_fallback_vote;
+            [exact Hhandler | exact Hin].
+        }
+        {
+          inversion Hhandler; subst; contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; contradiction.
       }
     }
     {
