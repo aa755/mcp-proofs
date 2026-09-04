@@ -41230,87 +41230,29 @@ Section CadenceConcreteSafety.
       exact Hopened.
     }
     {
-      remember (open_slot_and_skip_lower s chorus) as opened_state.
       destruct
-        (finalization_certificate_for
-          s (mls_finalization_certificates opened_state))
-        as [cert |] eqn:Hcert.
+        (honest_open_slot_handler
+          (MvbaCert:=MvbaCert)
+          validators recover_proposals cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries cadence_valid_commit_vote
+          cadence_valid_fast_commit_certificate me s chorus)
+        as [[open_outputs open_state] open_sent] eqn:Hhandler.
+      inversion Hopen; subst; clear Hopen.
+      assert
+        (Hinput_handler :
+          honest_input_handler
+            validators decrypt_share recover_proposals
+            cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote
+            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+            valid_mvba_certificate me (MInputOpenSlot s) chorus =
+          (outputs, chorus', sent)).
       {
-        destruct
-          (retained_finalization_certificate_valid
-            validators cadence_validator_sign_fallback_entry
-            cadence_validator_sign_commit_entries
-            cadence_valid_commit_vote
-            cadence_valid_fast_commit_certificate cert)
-          eqn:Hvalid.
-        {
-          destruct
-            (finalize_retained_certificate (MvbaCert := MvbaCert)
-              validators recover_proposals cert opened_state)
-            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-          inversion Hopen; subst chorus' outputs sent timers; clear Hopen.
-          intros opened Hopened.
-          rewrite
-            (cadence_finalize_retained_certificate_open_slots Hfinalize)
-            in Hopened.
-          subst opened_state.
-          destruct
-            (open_slot_and_skip_lower_exact_opened_slots_source
-              s chorus opened Hopened) as [Hold | Hout].
-          {
-            left.
-            exact Hold.
-          }
-          {
-            right.
-            simpl in Hout.
-            destruct Hout as [Hout | []].
-            simpl.
-            left.
-            exact Hout.
-          }
-        }
-        {
-          inversion Hopen; subst chorus' outputs sent timers; clear Hopen.
-          subst opened_state.
-          intros opened Hopened.
-          destruct
-            (open_slot_and_skip_lower_exact_opened_slots_source
-              s chorus opened Hopened) as [Hold | Hout].
-          {
-            left.
-            exact Hold.
-          }
-          {
-            right.
-            simpl in Hout.
-            destruct Hout as [Hout | []].
-            simpl.
-            left.
-            exact Hout.
-          }
-        }
+        cbn [honest_input_handler].
+        exact Hhandler.
       }
-      {
-        inversion Hopen; subst chorus' outputs sent timers; clear Hopen.
-        subst opened_state.
-        intros opened Hopened.
-      destruct
-        (open_slot_and_skip_lower_exact_opened_slots_source
-           s chorus opened Hopened) as [Hold | Hout].
-      {
-        left.
-        exact Hold.
-      }
-      {
-        right.
-        simpl in Hout.
-        destruct Hout as [Hout | []].
-        simpl.
-        left.
-        exact Hout.
-      }
-      }
+      eapply honest_input_handler_exact_opened_slots_source.
+      exact Hinput_handler.
     }
   Qed.
 
@@ -42286,10 +42228,8 @@ Section CadenceConcreteSafety.
           (net:=net_before) (net':=net_after) (ev:=ev)
           packet (vote:=vote) (st:=st_before)
           Hstep Hstate Hpacket Hbody)
-        as [now [s [mb [cert
-          [Hinput [Hvalid_input [Hvalid_cert [Hslot
-            [Hactive [Hvoter
-              [Hvote_slot [Hentries _Hshare]]]]]]]]]]]].
+        as [s [mb [Hslot [Hactive [Hvoter
+          [Hvote_slot [Hentries [_Hshare _Hsource]]]]]]]].
       assert
         (Hactive_vote :
           active_participating
@@ -42348,16 +42288,19 @@ Section CadenceConcreteSafety.
         Hexec Hhonest Hev Hfinalized) as Hsource.
     destruct Htrace as [Hsent_safe _Houtputs_safe].
     destruct Hsource as
-      [s entries cert Hvalid Hpv Hbroadcast
-      |s entries cert Hvalid Hpv Hbroadcast].
+      [s entries cert chunks Hvalid Hpv Hbroadcast
+      |s entries cert chunks Hvalid Hpv Hbroadcast].
     {
       destruct (Hbroadcast v (validators_all v))
         as [packet [Hpacket [_Hsrc [_Hdst Hbody]]]].
       pose proof (Hsent_safe ev Hev packet Hpacket) as Hmessage_safe.
       rewrite Hbody in Hmessage_safe.
       pose proof
-        (cadence_fast_commit_qc_message_safe
+        (cadence_recovery_bundle_certificate_signatures_safe
           Hmessage_safe) as Hcert_safe.
+      unfold cadence_retained_certificate_signatures_safe in Hcert_safe.
+      cbn [retained_finalization_message] in Hcert_safe.
+      apply cadence_fast_commit_qc_message_safe in Hcert_safe.
       exists s, entries, (cadence_fast_commit_authentication cert).
       split.
       {
@@ -42373,8 +42316,11 @@ Section CadenceConcreteSafety.
       pose proof (Hsent_safe ev Hev packet Hpacket) as Hmessage_safe.
       rewrite Hbody in Hmessage_safe.
       pose proof
-        (cadence_fallback_commit_qc_message_safe
+        (cadence_recovery_bundle_certificate_signatures_safe
           Hmessage_safe) as Hcert_safe.
+      unfold cadence_retained_certificate_signatures_safe in Hcert_safe.
+      cbn [retained_finalization_message] in Hcert_safe.
+      apply cadence_fallback_commit_qc_message_safe in Hcert_safe.
       exists s, entries, (cadence_fallback_commit_authentication cert).
       split.
       {
@@ -42741,6 +42687,8 @@ Section CadenceConcreteSafety.
       destruct (slot_opened s st || slot_resolved s st) eqn:Hresolved.
       {
         intros Hhandler Hin.
+        unfold honest_open_slot_handler in Hhandler.
+        rewrite Hresolved in Hhandler.
         inversion Hhandler; subst; clear Hhandler.
         left.
         exact Hin.
@@ -42748,8 +42696,12 @@ Section CadenceConcreteSafety.
       {
         set (opened := open_slot_and_skip_lower s st).
         destruct
-          (finalization_certificate_for
-             s (mls_finalization_certificates opened))
+          (ready_finalization_certificate_for
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_commit_vote
+             cadence_valid_fast_commit_certificate
+             s opened (mls_finalization_certificates opened))
           as [retained |] eqn:Hretained.
         {
           destruct
@@ -42761,35 +42713,66 @@ Section CadenceConcreteSafety.
             eqn:Hvalid.
           {
             destruct
-              (finalize_retained_certificate (MvbaCert := MvbaCert)
-                 validators recover_proposals retained opened)
-              as [[retained_outputs retained_state] retained_sent]
-              eqn:Hfinalize.
-            intros Hhandler Hin.
-            inversion Hhandler; subst; clear Hhandler.
-            destruct
-              (cadence_finalize_retained_certificate_finalized_vectors_source
-                 (cert:=retained) (st:=opened) (st':=st')
-                 (outputs:=retained_outputs) (sent:=sent)
-                 pv Hfinalize Hin)
-              as [Hold | Hout].
+              (retained_finalization_recovery_ready
+                 validators cadence_validator_sign_fallback_entry
+                 cadence_validator_sign_commit_entries
+                 cadence_valid_commit_vote
+                 cadence_valid_fast_commit_certificate retained opened)
+              eqn:Hready.
             {
-              left.
-              unfold opened in Hold.
-              rewrite
-                cadence_open_slot_and_skip_lower_preserves_finalized_vectors
-                in Hold.
-              exact Hold.
+              destruct
+                (finalize_retained_certificate (MvbaCert := MvbaCert)
+                   validators recover_proposals retained opened)
+                as [[retained_outputs retained_state] retained_sent]
+                eqn:Hfinalize.
+              intros Hhandler Hin.
+              unfold honest_open_slot_handler in Hhandler.
+              rewrite Hresolved in Hhandler.
+              fold opened in Hhandler.
+              rewrite Hretained, Hvalid, Hready, Hfinalize in Hhandler.
+              inversion Hhandler; subst; clear Hhandler.
+              destruct
+                (cadence_finalize_retained_certificate_finalized_vectors_source
+                   (cert:=retained) (st:=opened) (st':=st')
+                   (outputs:=retained_outputs) (sent:=sent)
+                   pv Hfinalize Hin)
+                as [Hold | Hout].
+              {
+                left.
+                unfold opened in Hold.
+                rewrite
+                  cadence_open_slot_and_skip_lower_preserves_finalized_vectors
+                  in Hold.
+                exact Hold.
+              }
+              {
+                right.
+                simpl.
+                right.
+                exact Hout.
+              }
             }
             {
-              right.
-              simpl.
-              right.
-              exact Hout.
+              intros Hhandler Hin.
+              unfold honest_open_slot_handler in Hhandler.
+              rewrite Hresolved in Hhandler.
+              fold opened in Hhandler.
+              rewrite Hretained, Hvalid, Hready in Hhandler.
+              inversion Hhandler; subst; clear Hhandler.
+              left.
+              unfold opened in Hin.
+              rewrite
+                cadence_open_slot_and_skip_lower_preserves_finalized_vectors
+                in Hin.
+              exact Hin.
             }
           }
           {
             intros Hhandler Hin.
+            unfold honest_open_slot_handler in Hhandler.
+            rewrite Hresolved in Hhandler.
+            fold opened in Hhandler.
+            rewrite Hretained, Hvalid in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             left.
             unfold opened in Hin.
@@ -42801,6 +42784,10 @@ Section CadenceConcreteSafety.
         }
         {
           intros Hhandler Hin.
+          unfold honest_open_slot_handler in Hhandler.
+          rewrite Hresolved in Hhandler.
+          fold opened in Hhandler.
+          rewrite Hretained in Hhandler.
           inversion Hhandler; subst; clear Hhandler.
           left.
           unfold opened in Hin.
