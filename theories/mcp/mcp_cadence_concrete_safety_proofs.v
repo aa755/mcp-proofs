@@ -39196,6 +39196,128 @@ Section CadenceConcreteSafety.
       eauto.
   Qed.
 
+  Lemma cadence_timed_step_honest_pending_mvba_decision_source
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT)
+      (v : Validator) (target : SlotT) (decision : MetaBlockT)
+      (st st' : CadenceLocalStateT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    mss_pending_mvba_decision
+      (get_slot_state target (cls_chorus st')) = Some decision ->
+    mss_pending_mvba_decision
+      (get_slot_state target (cls_chorus st)) = Some decision \/
+    exists now cert,
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now target decision cert) ev /\
+      cadence_valid_mvba_input decision = true /\
+      valid_mvba_certificate decision cert = true /\
+      metablock_slot decision = target.
+  Proof.
+    intros Hstep Hstate Hstate' Hpending.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst packet)) as [-> | Hneq].
+      {
+        rewrite Hstate in Hhandler.
+        rewrite update_node_state_eq in Hstate'.
+        inversion Hstate'; subst d.
+        left.
+        eapply cadence_concrete_honest_net_handler_pending_mvba_decision_descends;
+          eauto.
+      }
+      {
+        rewrite update_node_state_neq in Hstate' by exact Hneq.
+        rewrite Hstate in Hstate'.
+        inversion Hstate'; subst st'.
+        left; exact Hpending.
+      }
+    }
+    all: try
+      (destruct (decide (v = node)) as [-> | Hneq];
+       [ rewrite Hstate in Hhandler;
+         rewrite update_node_state_eq in Hstate';
+         inversion Hstate'; subst d
+       | rewrite update_node_state_neq in Hstate' by exact Hneq;
+         rewrite Hstate in Hstate';
+         inversion Hstate'; subst st';
+         left; exact Hpending ]).
+    {
+      eapply
+        cadence_concrete_honest_input_handler_pending_mvba_decision_source
+        in Hpending; [|exact Hhandler].
+      destruct Hpending as [Hpre | Hsource].
+      { left; exact Hpre. }
+      destruct Hsource as
+        [now [s [mb [cert [Hinput [Htarget [Hdecision
+          [Hvalid_input [Hvalid_cert Hslot]]]]]]]]].
+      subst inp s mb.
+      right.
+      exists now, cert.
+      cbn [event_input].
+      repeat split; try reflexivity; assumption.
+    }
+    {
+      eapply
+        cadence_concrete_honest_input_handler_pending_mvba_decision_source
+        in Hpending; [|exact Hhandler].
+      destruct Hpending as [Hpre | Hsource].
+      { left; exact Hpre. }
+      destruct Hsource as
+        [now [s [mb [cert [Hinput [Htarget [Hdecision
+          [Hvalid_input [Hvalid_cert Hslot]]]]]]]]].
+      subst inp s mb.
+      right.
+      exists now, cert.
+      cbn [event_input].
+      repeat split; try reflexivity; assumption.
+    }
+    {
+      left.
+      rewrite
+        (cadence_concrete_honest_startup_pending_mvba_decision_preserved
+          (me:=node) (st:=st) (st':=st')
+          (outputs:=outputs) (sent:=sent) (commands:=timer_commands)
+          target Hhandler) in Hpending.
+      exact Hpending.
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [-> | Hneq].
+      {
+        rewrite Hstate in Hhandler.
+        rewrite update_node_state_eq in Hstate'.
+        inversion Hstate'; subst d.
+        left.
+        eapply cadence_concrete_honest_timer_pending_mvba_decision_descends;
+          eauto.
+      }
+      {
+        rewrite update_node_state_neq in Hstate' by exact Hneq.
+        rewrite Hstate in Hstate'.
+        inversion Hstate'; subst st'.
+        left; exact Hpending.
+      }
+    }
+    all:
+      rewrite Hstate in Hstate';
+      inversion Hstate'; subst st';
+      left; exact Hpending.
+  Qed.
+
   (**
     Causal release of an honest fallback-path decryption share.
 
