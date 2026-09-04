@@ -93207,7 +93207,7 @@ Section McpLivenessProofs.
            (mls_completed_slots st_after)
            (mls_skipped_slots st_after) = true) ->
        mcp_vector_in_log_by_time tr t v pv)).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 slot_at.
     intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hresolved
       Htarget_neq Hpv_slot.
     destruct Hresolved as [Hcompleted | Hskipped].
