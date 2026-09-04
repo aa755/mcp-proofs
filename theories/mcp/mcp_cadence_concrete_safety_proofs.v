@@ -37451,18 +37451,21 @@ Section CadenceConcreteSafety.
     tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
     In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
     tp_body packet = CMsgChorus (MMsgFallbackCommitVote vote) ->
-    exists now s mb cert,
-      @event_input CadenceConcreteTimedParamsT
-        (tp_sender packet) (CInputMvbaDecision now s mb cert) ev /\
-      cadence_valid_mvba_input mb = true /\
-      valid_mvba_certificate mb cert = true /\
+    exists s mb,
       metablock_slot mb = s /\
       active_participating s (cls_chorus st) = true /\
       fallback_commit_vote_voter vote = tp_sender packet /\
       fallback_commit_vote_slot vote = s /\
       fallback_commit_vote_entries vote = metablock_entries mb /\
       fallback_commit_vote_share vote =
-        decrypt_share (tp_sender packet) s.
+        decrypt_share (tp_sender packet) s /\
+      ((exists now cert,
+          @event_input CadenceConcreteTimedParamsT
+            (tp_sender packet) (CInputMvbaDecision now s mb cert) ev /\
+          cadence_valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true) \/
+       mss_pending_mvba_decision
+         (get_slot_state s (cls_chorus st)) = Some mb).
   Proof.
     intros Hstep Hstate Hpacket Hbody.
     destruct Hstep as
@@ -37502,9 +37505,18 @@ Section CadenceConcreteSafety.
         rewrite Hstate in Hhandler;
         rewrite Hbody in Hpacket_body;
         subst body dst;
-        exfalso;
-        eapply cadence_concrete_honest_net_handler_sends_no_fallback_commit;
-        eauto.
+        destruct
+          (cadence_concrete_honest_net_handler_sent_fallback_commit_facts
+            (local_time (tp_dst delivered) event_time)
+            (tp_dst delivered) (tp_src delivered) (tp_dst packet)
+            (tp_body delivered) st vote Hhandler Hin)
+          as [s [mb [Hpending [Hslot [Hactive
+            [Hvoter [Hvote_slot [Hentries Hshare]]]]]]]];
+        exists s, mb;
+        repeat split; try assumption;
+        [ rewrite Hsender; exact Hvoter
+        | rewrite Hsender; exact Hshare
+        | right; exact Hpending ].
     }
     {
       cbn [event_sent_packets] in Hpacket.
@@ -37536,21 +37548,15 @@ Section CadenceConcreteSafety.
       destruct Hfacts as [Hvote_slot Hfacts].
       destruct Hfacts as [Hentries Hshare].
       subst inp.
-      exists now, s, mb, cert.
+      exists s, mb.
+      repeat split; try assumption.
+      { rewrite Hsender; exact Hvoter. }
+      { rewrite Hsender; exact Hshare. }
+      left.
+      exists now, cert.
       cbn [event_input].
       repeat split; try assumption; try reflexivity.
-      {
-        symmetry.
-        exact Hsender.
-      }
-      {
-        rewrite Hsender.
-        exact Hvoter.
-      }
-      {
-        rewrite Hsender.
-        exact Hshare.
-      }
+      symmetry; exact Hsender.
     }
     {
       cbn [event_sent_packets] in Hpacket.
@@ -37582,21 +37588,15 @@ Section CadenceConcreteSafety.
       destruct Hfacts as [Hvote_slot Hfacts].
       destruct Hfacts as [Hentries Hshare].
       subst inp.
-      exists now, s, mb, cert.
+      exists s, mb.
+      repeat split; try assumption.
+      { rewrite Hsender; exact Hvoter. }
+      { rewrite Hsender; exact Hshare. }
+      left.
+      exists now, cert.
       cbn [event_input].
       repeat split; try assumption; try reflexivity.
-      {
-        symmetry.
-        exact Hsender.
-      }
-      {
-        rewrite Hsender.
-        exact Hvoter.
-      }
-      {
-        rewrite Hsender.
-        exact Hshare.
-      }
+      symmetry; exact Hsender.
     }
     {
       cbn [event_sent_packets] in Hpacket.
