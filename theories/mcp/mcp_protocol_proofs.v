@@ -7170,7 +7170,8 @@ Section McpInputHandlerProofs.
         valid_mvba_certificate me inp st in
     log_extends (mls_log st) (mls_log st').
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_open_slot_handler].
     { destruct
         (own_slot_proposal me proposal && negb (slot_resolved (proposal_slot proposal) st));
         simpl.

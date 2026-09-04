@@ -884,37 +884,13 @@ Section McpCadenceProtocol.
     if slot_opened s chorus || slot_resolved s chorus
     then ([], chorus, [], [])
     else
-      let chorus_open := open_slot_and_skip_lower s chorus in
-      let slot_state := get_slot_state s chorus_open in
-      let replay_sent := buffered_messages_for_replay me s slot_state in
-      let chorus' := chorus_open in
-      match
-        finalization_certificate_for
-          s (mls_finalization_certificates chorus')
-      with
-      | Some cert =>
-          if retained_finalization_certificate_valid
-               validators sign_fallback_entry sign_commit_entries valid_commit_vote
-               valid_fast_commit_certificate cert
-          then
-            let '(outputs, chorus'', sent) :=
-              finalize_retained_certificate
-                validators recover_proposals cert chorus' in
-            (MOutputOpened s :: outputs,
-             chorus'',
-             sent,
-             slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
-          else
-            ([MOutputOpened s; MOutputLog (mls_log chorus')],
-             chorus',
-             replay_sent,
-             slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
-      | None =>
-          ([MOutputOpened s; MOutputLog (mls_log chorus')],
-           chorus',
-           replay_sent,
-           slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
-      end.
+      let '(outputs, chorus', sent) :=
+        honest_open_slot_handler
+          validators recover_proposals sign_fallback_entry
+          sign_commit_entries valid_commit_vote
+          valid_fast_commit_certificate me s chorus in
+      (outputs, chorus', sent,
+       slot_phase_timer_commands network_delta phase_gap clock_epsilon s).
 
   Fixpoint mcp_outputs_have_log
       (outputs : list McpOutputT) : bool :=

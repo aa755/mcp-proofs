@@ -1738,6 +1738,22 @@ Section McpCadenceTheoremStatements.
           Some (root, proposer_signature) ->
         proposer_signature =
           sign_proposal_root proposer s root;
+    (**
+      Re-encoding a decoded proposal for a registered recipient produces a
+      chunk accepted by the DA/Merkle verifier.  This is correctness of the
+      erasure-code and Merkle-proof primitives; it does not assert that the
+      protocol performs a decode or sends the resulting chunk.
+    *)
+    cadence_public_liveness_reencoded_chunks_verify :
+      forall s proposer root proposer_signature recipient,
+        In recipient validators ->
+        valid_chunk_message
+          (mkChunkMessage
+             (mkChunkHeader s proposer root proposer_signature)
+             recipient
+             (fallback_reencoded_chunk s proposer root recipient)
+             (fallback_reencoded_merkle_proof
+                s proposer root recipient)) = true;
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
     (**

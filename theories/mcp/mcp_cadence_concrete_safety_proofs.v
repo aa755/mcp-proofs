@@ -22847,6 +22847,34 @@ Section CadenceConcreteSafety.
     assumption.
   Qed.
 
+  Lemma cadence_honest_fallback_entry_signature_origin
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signer : Validator) (entry : EntryT) (signature : Sig) :
+    cadence_honest_signature_sent_by_time
+      tr t signer (SignFallbackEntryPayload entry) signature ->
+    exists ev packet vote proposer proposer_signature,
+      In ev tr /\
+      te_time ev <= t /\
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_sender packet = signer /\
+      tp_body packet = CMsgChorus (MMsgFallbackVote vote) /\
+      fallback_vote_voter vote = signer /\
+      In
+        (proposer,
+         EvidenceFallbackSigned
+           entry signer signature proposer_signature)
+        (fallback_vote_evidence vote).
+  Proof.
+    intros Horigin.
+    destruct Horigin as [_ [ev [packet
+      [Hev [Htime [Hpacket [Hsender Hdirect]]]]]]].
+    inversion Hdirect; subst.
+    exists ev, packet, vote, proposer, proposer_signature.
+    repeat split; try assumption; try reflexivity.
+    symmetry.
+    assumption.
+  Qed.
+
   Lemma cadence_signed_entries_for_vote_same_proposer
       (me : Validator) (s : SlotT) (chunks : list ChunkMessageT)
       (signed signed' : SignedEntryT) :

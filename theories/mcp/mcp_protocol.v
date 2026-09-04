@@ -1933,6 +1933,42 @@ Section McpProtocol.
       | None => ([], st, [])
       end.
 
+  Definition honest_open_slot_handler
+      (me : Validator) (s : SlotT) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) :=
+    if slot_opened s st || slot_resolved s st
+    then ([], st, [])
+    else
+      let st_open := open_slot_and_skip_lower s st in
+      let slot_state := get_slot_state s st_open in
+      let replay_sent := buffered_messages_for_replay me s slot_state in
+      match
+        ready_finalization_certificate_for
+          s st_open (mls_finalization_certificates st_open)
+      with
+      | Some cert =>
+          if retained_finalization_certificate_valid cert
+          then
+            if retained_finalization_recovery_ready cert st_open
+            then
+              let '(outputs, st', sent) :=
+                finalize_retained_certificate cert st_open in
+              (MOutputOpened s :: outputs, st', sent)
+            else
+              ([MOutputOpened s; MOutputLog (mls_log st_open)],
+               st_open,
+               broadcast (retained_finalization_message cert) ++ replay_sent)
+          else
+            ([MOutputOpened s; MOutputLog (mls_log st_open)],
+             st_open,
+             replay_sent)
+      | None =>
+          ([MOutputOpened s; MOutputLog (mls_log st_open)],
+           st_open,
+           replay_sent)
+      end.
+
   Definition honest_input_handler
       (me : Validator) (inp : McpInput) (st : McpLocalState)
       : list McpOutput * McpLocalState *
@@ -1944,48 +1980,7 @@ Section McpProtocol.
         then ([], add_pending_proposal proposal st, [])
         else ([], st, [])
     | MInputOpenSlot s =>
-        if slot_opened s st || slot_resolved s st
-        then ([], st, [])
-        else
-          let st_open := open_slot_and_skip_lower s st in
-          let slot_state := get_slot_state s st_open in
-          let replay_sent := buffered_messages_for_replay me s slot_state in
-          let st' := st_open in
-          (*
-            The paper keeps messages whose rules are blocked before
-            participation in a local receive buffer.  A retained commitment
-            proof is processed atomically when this input activates the slot;
-            other blocked receive rules are released as local loopback packets
-            through the ordinary network-handler path.  The receive history is
-            retained after replay, but cannot be replayed again because a
-            second open of this slot is ignored.
-          *)
-          match
-            ready_finalization_certificate_for
-              s st' (mls_finalization_certificates st')
-          with
-          | Some cert =>
-              if retained_finalization_certificate_valid cert
-              then
-                if retained_finalization_recovery_ready cert st'
-                then
-                  let '(outputs, st'', sent) :=
-                    finalize_retained_certificate cert st' in
-                  (MOutputOpened s :: outputs, st'', sent)
-                else
-                  ([MOutputOpened s; MOutputLog (mls_log st')],
-                   st',
-                   broadcast (retained_finalization_message cert) ++
-                   replay_sent)
-              else
-                ([MOutputOpened s; MOutputLog (mls_log st')],
-                 st',
-                 replay_sent)
-          | None =>
-              ([MOutputOpened s; MOutputLog (mls_log st')],
-               st',
-               replay_sent)
-          end
+        honest_open_slot_handler me s st
     | MInputMvbaDecision s mb cert =>
         let slot_state := get_slot_state s st in
         if bool_decide

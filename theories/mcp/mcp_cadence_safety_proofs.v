@@ -935,35 +935,25 @@ Section McpCadenceSafetyProofs.
       (outputs, chorus', sent).
   Proof.
     unfold cadence_open_chorus_slot.
-    cbn [honest_input_handler].
-    destruct (slot_opened s chorus || slot_resolved s chorus).
+    destruct (slot_opened s chorus || slot_resolved s chorus) eqn:Hresolved.
     {
       intros Hopen.
-      inversion Hopen.
+      inversion Hopen; subst.
+      cbn [honest_input_handler].
+      rewrite Hresolved.
       reflexivity.
     }
     {
       destruct
-        (finalization_certificate_for
-           s
-           (mls_finalization_certificates
-              (open_slot_and_skip_lower s chorus))) as [cert|].
-      {
-        destruct
-          (retained_finalization_certificate_valid
-             validators sign_fallback_entry sign_commit_entries
-            valid_commit_vote
-
-             valid_fast_commit_certificate cert);
-          intros Hopen;
-          inversion Hopen;
-          reflexivity.
-      }
-      {
-        intros Hopen.
-        inversion Hopen.
-        reflexivity.
-      }
+        (honest_open_slot_handler
+           validators recover_proposals sign_fallback_entry
+           sign_commit_entries valid_commit_vote
+           valid_fast_commit_certificate me s chorus)
+        as [[outputs' chorus''] sent'] eqn:Hinput.
+      intros Hopen.
+      inversion Hopen; subst.
+      cbn [honest_input_handler].
+      exact Hinput.
     }
   Qed.
 
