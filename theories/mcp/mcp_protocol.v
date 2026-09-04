@@ -1704,6 +1704,25 @@ Section McpProtocol.
       (retained_finalization_entries cert)
       (mss_chunks (get_slot_state s st)).
 
+  (** Select a retained certificate that the local DA store can recover now.
+
+      Several valid certificates for one slot may arrive in different orders.
+      A compact certificate received after a recovery bundle must not hide the
+      recoverable certificate behind it and stall [MInputOpenSlot] or a later
+      chunk-triggered retry. *)
+  Fixpoint ready_finalization_certificate_for
+      (s : SlotT) (st : McpLocalState)
+      (certificates : list RetainedFinalizationCertificate)
+      : option RetainedFinalizationCertificate :=
+    match certificates with
+    | [] => None
+    | cert :: rest =>
+        if bool_decide (retained_finalization_slot cert = s) &&
+           retained_finalization_recovery_ready cert st
+        then Some cert
+        else ready_finalization_certificate_for s st rest
+    end.
+
   Definition set_pending_mvba_decision
       (mb : MetaBlock) (slot_state : McpSlotState) : McpSlotState :=
     {|
@@ -1903,7 +1922,10 @@ Section McpProtocol.
     else if slot_skipped s st
     then ([], st, [])
     else
-      match finalization_certificate_for s (mls_finalization_certificates st) with
+      match
+        ready_finalization_certificate_for
+          s st (mls_finalization_certificates st)
+      with
       | Some cert =>
           if retained_finalization_recovery_ready cert st
           then finalize_retained_certificate cert st
@@ -1939,8 +1961,8 @@ Section McpProtocol.
             second open of this slot is ignored.
           *)
           match
-            finalization_certificate_for
-              s (mls_finalization_certificates st')
+            ready_finalization_certificate_for
+              s st' (mls_finalization_certificates st')
           with
           | Some cert =>
               if retained_finalization_certificate_valid cert
