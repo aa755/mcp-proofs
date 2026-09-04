@@ -103790,6 +103790,30 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Definition mcp_liveness_recovery_causality
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s receiver mb,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest receiver ->
+      mcp_mvba_common_decision_between
+        tr
+        (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+        (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+        (mcp_liveness_mvba_callback_deadline
+           conductor_open_lag timer_lag mvba_latency s)
+        s mb ->
+      mcp_mvba_fallback_chunk_causality_for_slot
+        GST network_delta tr s /\
+      mcp_liveness_recovery_chunk_delivery_witnesses
+        tr
+        (slot_start network_delta s + conductor_open_lag)
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        receiver mb.
+
   Lemma mcp_liveness_property_from_watched_fast_block_causality
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -103802,11 +103826,14 @@ Section McpLivenessProofs.
     (forall s,
       In s watched_slots ->
       mcp_fast_block_honest_vote_causality_for_slot tr s) ->
+    mcp_liveness_recovery_causality
+      GST ell conductor_open_lag timer_lag mvba_latency
+      watched_slots tr ->
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1 fast_metablock_assignment_usable
     validators_all validators_nodup.
-    intros Hexec Henv Hcausal.
+    intros Hexec Henv Hcausal Hrecovery.
     eapply mcp_liveness_property_from_completed_watched_slots_by_deadline.
     {
       exact Hexec.
@@ -103831,6 +103858,8 @@ Section McpLivenessProofs.
          Hexec Henv (Hcausal s Hin) Hin Helig Hhonest (validators_all v)
          Hnot_completed)
       as [mb Hcommon].
+    destruct (Hrecovery s v mb Hin Helig Hhonest Hcommon)
+      as [Hfallback_chunks Hrecovery_chunks].
     eapply
       (mcp_liveness_common_decision_completes_receiver
          (s:=s) (receiver:=v) (mb:=mb));
@@ -103847,11 +103876,14 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality tr ->
+    mcp_liveness_recovery_causality
+      GST ell conductor_open_lag timer_lag mvba_latency
+      watched_slots tr ->
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1 fast_metablock_assignment_usable
     validators_all validators_nodup.
-    intros Hexec Henv Hcausal.
+    intros Hexec Henv Hcausal Hrecovery.
     eapply mcp_liveness_property_from_watched_fast_block_causality.
     {
       exact Hexec.
@@ -103864,6 +103896,9 @@ Section McpLivenessProofs.
       eapply mcp_fast_block_honest_vote_causality_for_slot_from_global.
       exact Hcausal.
     }
+    {
+      exact Hrecovery.
+    }
   Qed.
 
   Theorem mcp_liveness_statement_holds_from_fast_block_causality :
@@ -103873,7 +103908,10 @@ Section McpLivenessProofs.
       McpLivenessEnvironment
         slot_at GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots tr net ->
-      mcp_fast_block_honest_vote_causality tr) ->
+      mcp_fast_block_honest_vote_causality tr /\
+      mcp_liveness_recovery_causality
+        GST ell conductor_open_lag timer_lag mvba_latency
+        watched_slots tr) ->
     @mcp_liveness_statement
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert ByzantineData
@@ -103904,9 +103942,11 @@ Section McpLivenessProofs.
     {
       exact Henv.
     }
-    {
-      eapply Hcausality; eauto.
-    }
+    all: destruct (Hcausality GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net Hexec Henv)
+      as [Hfast Hrecovery].
+    { exact Hfast. }
+    { exact Hrecovery. }
   Qed.
 
 End McpLivenessProofs.
