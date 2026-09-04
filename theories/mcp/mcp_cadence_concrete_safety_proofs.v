@@ -10418,45 +10418,59 @@ Section CadenceConcreteSafety.
     mls_finalization_certificates chorus' =
       mls_finalization_certificates chorus.
   Proof.
-    unfold cadence_open_chorus_slot.
-    destruct (slot_opened s chorus || slot_resolved s chorus).
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus) eqn:Hresolved.
     {
-      intros Hopen.
       inversion Hopen; subst.
       reflexivity.
     }
-    remember (open_slot_and_skip_lower s chorus) as opened.
+    unfold honest_open_slot_handler in Hopen.
+    rewrite Hresolved in Hopen.
     destruct
-      (finalization_certificate_for
-         s (mls_finalization_certificates opened))
+      (ready_finalization_certificate_for
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate s
+        (open_slot_and_skip_lower s chorus)
+        (mls_finalization_certificates (open_slot_and_skip_lower s chorus)))
       as [cert |] eqn:Hfind.
     {
       destruct
         (retained_finalization_certificate_valid
-           validators cadence_validator_sign_fallback_entry
-           cadence_validator_sign_commit_entries
-           cadence_valid_commit_vote
-           cadence_valid_fast_commit_certificate cert).
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries cadence_valid_commit_vote
+          cadence_valid_fast_commit_certificate cert) eqn:Hvalid.
       {
         destruct
-          (finalize_retained_certificate (MvbaCert := MvbaCert)
-             validators recover_proposals cert opened)
-          as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-        intros Hopen.
-        inversion Hopen; subst.
-        rewrite
-          (cadence_finalize_retained_certificate_preserves_retained_certificates
-             Hfinalize).
-        apply cadence_open_slot_preserves_retained_certificates.
+          (retained_finalization_recovery_ready
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote
+            cadence_valid_fast_commit_certificate cert
+            (open_slot_and_skip_lower s chorus)) eqn:Hready.
+        {
+          destruct
+            (finalize_retained_certificate (MvbaCert := MvbaCert)
+              validators recover_proposals cert
+              (open_slot_and_skip_lower s chorus))
+            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+          inversion Hopen; subst.
+          rewrite
+            (cadence_finalize_retained_certificate_preserves_retained_certificates
+              Hfinalize).
+          apply cadence_open_slot_preserves_retained_certificates.
+        }
+        {
+          inversion Hopen; subst.
+          apply cadence_open_slot_preserves_retained_certificates.
+        }
       }
       {
-        intros Hopen.
         inversion Hopen; subst.
         apply cadence_open_slot_preserves_retained_certificates.
       }
     }
     {
-      intros Hopen.
       inversion Hopen; subst.
       apply cadence_open_slot_preserves_retained_certificates.
     }
@@ -10489,57 +10503,103 @@ Section CadenceConcreteSafety.
   Proof.
     intros Hopen Hstate Hretained dst msg Hin.
     unfold cadence_open_chorus_slot in Hopen.
-    destruct (slot_opened s chorus || slot_resolved s chorus).
+    destruct (slot_opened s chorus || slot_resolved s chorus) eqn:Hresolved.
     {
       inversion Hopen; subst.
       contradiction.
     }
-    remember (open_slot_and_skip_lower s chorus) as opened.
+    unfold honest_open_slot_handler in Hopen.
+    rewrite Hresolved in Hopen.
     assert
-      (Hopened_state : cadence_local_state_signatures_safe tr t opened).
+      (Hopened_state :
+        cadence_local_state_signatures_safe tr t
+          (open_slot_and_skip_lower s chorus)).
     {
-      subst opened.
       apply cadence_open_slot_and_skip_lower_preserves_signatures_safe.
       exact Hstate.
     }
+    assert
+      (Hopened_retained :
+        Forall
+          (cadence_retained_certificate_signatures_safe tr t)
+          (mls_finalization_certificates
+            (open_slot_and_skip_lower s chorus))).
+    {
+      unfold cadence_local_retained_certificates_signatures_safe in Hretained.
+      rewrite cadence_open_slot_preserves_retained_certificates.
+      exact Hretained.
+    }
     destruct
-      (finalization_certificate_for
-         s (mls_finalization_certificates opened))
+      (ready_finalization_certificate_for
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate s
+        (open_slot_and_skip_lower s chorus)
+        (mls_finalization_certificates (open_slot_and_skip_lower s chorus)))
       as [cert |] eqn:Hfind.
     {
+      assert
+        (Hcert_safe :
+          cadence_retained_certificate_signatures_safe tr t cert).
+      {
+        exact
+          (cadence_ready_finalization_certificate_for_signatures_safe
+            s (open_slot_and_skip_lower s chorus) Hopened_retained Hfind).
+      }
       destruct
         (retained_finalization_certificate_valid
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_commit_vote
-           cadence_valid_fast_commit_certificate cert).
+           cadence_valid_fast_commit_certificate cert) eqn:Hvalid.
       {
         destruct
-          (finalize_retained_certificate (MvbaCert := MvbaCert)
-             validators recover_proposals cert opened)
-          as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-        inversion Hopen; subst outputs chorus' sent timer_commands; clear Hopen.
-        rewrite
-          (cadence_finalize_retained_certificate_sent Hfinalize)
-          in Hin.
-        unfold broadcast in Hin.
-        apply in_map_iff in Hin as [recipient [Hmessage _]].
-        inversion Hmessage; subst recipient msg.
-        unfold cadence_local_retained_certificates_signatures_safe
-          in Hretained.
-        assert
-          (Hopened :
-            Forall
-              (cadence_retained_certificate_signatures_safe tr t)
-              (mls_finalization_certificates opened)).
+          (retained_finalization_recovery_ready
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_commit_vote
+            cadence_valid_fast_commit_certificate cert
+            (open_slot_and_skip_lower s chorus)) eqn:Hready.
         {
-          subst opened.
-          rewrite cadence_open_slot_preserves_retained_certificates.
-          exact Hretained.
+          destruct
+            (finalize_retained_certificate (MvbaCert := MvbaCert)
+              validators recover_proposals cert
+              (open_slot_and_skip_lower s chorus))
+            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+          inversion Hopen; subst outputs chorus' sent timer_commands; clear Hopen.
+          rewrite
+            (cadence_finalize_retained_certificate_sent Hfinalize)
+            in Hin.
+          unfold broadcast in Hin.
+          apply in_map_iff in Hin as [recipient [Hmessage _]].
+          inversion Hmessage; subst recipient msg.
+          apply cadence_retained_finalization_recovery_message_signatures_safe.
+          {
+            exact Hcert_safe.
+          }
+          {
+            exact Hopened_state.
+          }
         }
-        exact
-          (cadence_finalization_certificate_for_signatures_safe
-             s Hopened Hfind).
+        {
+          inversion Hopen; subst outputs chorus' sent timer_commands; clear Hopen.
+          apply in_app_or in Hin as [Hin | Hin].
+          {
+            unfold broadcast in Hin.
+            apply in_map_iff in Hin as [recipient [Hmessage _]].
+            inversion Hmessage; subst recipient msg.
+            exact Hcert_safe.
+          }
+          {
+            eapply cadence_buffered_messages_for_replay_signatures_safe.
+            {
+              apply cadence_get_slot_state_signatures_safe.
+              exact Hopened_state.
+            }
+            {
+              exact Hin.
+            }
+          }
+        }
       }
       {
         inversion Hopen; subst.
