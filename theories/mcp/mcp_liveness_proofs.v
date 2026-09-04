@@ -69938,7 +69938,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _
       validators recover_proposals cert st = (outs, st', sent) ->
     In dst validators ->
-    In (dst, retained_finalization_message cert) sent.
+    In (dst, retained_finalization_recovery_message cert st) sent.
   Proof.
     intros Hfinalize Hdst.
     unfold finalize_retained_certificate in Hfinalize.
@@ -69973,7 +69973,7 @@ Section McpLivenessProofs.
       validators sign_fallback_entry sign_commit_entries
       valid_commit_vote valid_fast_commit_certificate cert = true /\
     slot_no = slot_number (retained_finalization_slot cert) /\
-    In (dst, retained_finalization_message cert) sent.
+    In (dst, retained_finalization_recovery_message cert st) sent.
   Proof.
     intros Hprocess Hcompleted Hdst.
     unfold process_retained_finalization_certificate in Hprocess.
@@ -70025,7 +70025,7 @@ Section McpLivenessProofs.
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate cert = true /\
       slot_no = slot_number (retained_finalization_slot cert) /\
-      In (dst, retained_finalization_message cert) sent.
+      In (dst, retained_finalization_recovery_message cert st) sent.
   Proof.
     unfold retry_retained_finalization.
     destruct (slot_finalized s st); simpl.
@@ -70083,13 +70083,13 @@ Section McpLivenessProofs.
     ~ In (MOutputCompleted slot_no) initial_outputs ->
     In (MOutputCompleted slot_no) outputs ->
     In dst validators ->
-    exists cert,
+    exists cert (recovery_state : McpLocalStateT),
       retained_finalization_slot cert = s /\
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate cert = true /\
       slot_no = slot_number (retained_finalization_slot cert) /\
-      In (dst, retained_finalization_message cert) sent.
+      In (dst, retained_finalization_recovery_message cert recovery_state) sent.
   Proof.
     unfold continue_after_chunk_progress.
     destruct
@@ -70116,7 +70116,7 @@ Section McpLivenessProofs.
          slot_no dst
          Hretry Hcompleted Hdst)
       as [cert [_Hcert [Hcert_slot [Hvalid [Hslot Hsent]]]]].
-    exists cert.
+    exists cert, (put_slot_state s slot_state' st).
     split; [ exact Hcert_slot | ].
     split; [ exact Hvalid | ].
     split; [ exact Hslot | ].
@@ -70141,7 +70141,7 @@ Section McpLivenessProofs.
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists retained opened,
+    exists retained opened (recovery_state : McpLocalStateT),
       inp = MInputOpenSlot opened /\
       retained_finalization_slot retained = opened /\
       In (MOutputOpened opened) outs /\
@@ -70149,7 +70149,9 @@ Section McpLivenessProofs.
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate retained = true /\
       slot_no = slot_number (retained_finalization_slot retained) /\
-      In (dst, retained_finalization_message retained) sent.
+      In
+        (dst, retained_finalization_recovery_message retained recovery_state)
+        sent.
   Proof.
     destruct inp as [proposal | opened | decision_slot mb cert];
       intros Hhandler Hcompleted Hdst.
@@ -70203,7 +70205,7 @@ Section McpLivenessProofs.
                opened
                (mls_finalization_certificates opened_state)
                (cert:=retained) Hretained) as Hretained_slot.
-          exists retained, opened.
+          exists retained, opened, opened_state.
           split.
           {
             reflexivity.
@@ -70275,24 +70277,33 @@ Section McpLivenessProofs.
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists commit_msg,
+    exists commit_msg retained chunks,
       In (dst, commit_msg) sent /\
+      commit_msg = MMsgRecoveryBundle retained chunks /\
       ((exists s entries cert,
-          commit_msg = MMsgFastCommitQC s entries cert) \/
+          retained = RetainedFastCommitCertificate s entries cert) \/
        (exists s entries cert,
-          commit_msg = MMsgFallbackCommitQC s entries cert)).
+          retained = RetainedFallbackCommitCertificate s entries cert)).
   Proof.
     intros Hhandler Hcompleted Hdst.
     destruct
       (@mcp_honest_input_handler_completed_output_retained_certificate
          v dst inp st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [opened
-        [_Hinput [_Hretained_slot [_Hopened [Hvalid [Hslot Hsent]]]]]]].
-    exists (retained_finalization_message retained).
+      as [retained [opened [recovery_state
+        [_Hinput [_Hretained_slot [_Hopened [Hvalid [Hslot Hsent]]]]]]]].
+    exists
+      (retained_finalization_recovery_message retained recovery_state),
+      retained,
+      (mss_chunks
+         (get_slot_state (retained_finalization_slot retained) recovery_state)).
     split.
     {
       exact Hsent.
+    }
+    split.
+    {
+      reflexivity.
     }
     destruct retained as
       [s entries fast_cert | s entries fallback_cert];
@@ -70324,17 +70335,18 @@ Section McpLivenessProofs.
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists commit_msg opened,
+    exists commit_msg opened retained chunks,
       inp = MInputOpenSlot opened /\
       In (MOutputOpened opened) outs /\
       mcp_message_slot commit_msg = opened /\
       In (dst, commit_msg) sent /\
+      commit_msg = MMsgRecoveryBundle retained chunks /\
       ((exists s entries cert,
-          commit_msg = MMsgFastCommitQC s entries cert /\
+          retained = RetainedFastCommitCertificate s entries cert /\
           valid_fast_commit_certificate s entries cert = true /\
           slot_number s = slot_no) \/
        (exists s entries cert,
-          commit_msg = MMsgFallbackCommitQC s entries cert /\
+          retained = RetainedFallbackCommitCertificate s entries cert /\
           fallback_commit_certificate_valid
             validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
@@ -70346,9 +70358,14 @@ Section McpLivenessProofs.
       (@mcp_honest_input_handler_completed_output_retained_certificate
          v dst inp st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [opened
-        [Hinput [Hretained_slot [Hopened [Hvalid [Hslot Hsent]]]]]]].
-    exists (retained_finalization_message retained), opened.
+      as [retained [opened [recovery_state
+        [Hinput [Hretained_slot [Hopened [Hvalid [Hslot Hsent]]]]]]]].
+    exists
+      (retained_finalization_recovery_message retained recovery_state),
+      opened,
+      retained,
+      (mss_chunks
+         (get_slot_state (retained_finalization_slot retained) recovery_state)).
     split.
     {
       exact Hinput.
@@ -70364,6 +70381,10 @@ Section McpLivenessProofs.
     split.
     {
       exact Hsent.
+    }
+    split.
+    {
+      reflexivity.
     }
     destruct retained as
       [s entries fast_cert | s entries fallback_cert];
