@@ -73658,6 +73658,123 @@ Section McpLivenessProofs.
     reflexivity.
   Qed.
 
+  Lemma
+    mcp_liveness_honest_input_event_runs_honest_handler_with_valid_chunks
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (inp : McpInputT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input McpTimedParamsT v inp ev ->
+    exists st_before outputs st_after sent new_packets timer_commands
+      next_id next_id',
+      te_kind ev =
+        @TimedEventInput McpTimedParamsT
+          v inp outputs new_packets timer_commands /\
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _
+        validators decrypt_share recover_proposals
+        sign_fallback_entry sign_commit_entries
+        valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+        valid_mvba_certificate
+        v inp st_before = (outputs, st_after, sent) /\
+      mcp_local_chunks_valid st_before /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id v sent = (new_packets, next_id').
+  Proof.
+    intros Hexec Hhonest Hin Hinput.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    destruct
+      (mcp_liveness_initialized_honest_local_chunks_valid
+         (tr:=pre) (net:=net_before) (v:=v) Hprefix Hhonest)
+      as [st_before [Hstate_before Hchunks_valid]].
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp_step outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp_step outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput; try contradiction.
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      change
+        (mcp_input_handler
+          validators decrypt_share recover_proposals
+          sign_fallback_entry sign_commit_entries
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) = (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators decrypt_share recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate v inp st_before)
+        as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_before, outputs, st_after, sent, new_packets, [],
+        (tn_next_id net0), next_id'.
+      repeat split; assumption.
+    }
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      change
+        (mcp_input_handler
+          validators decrypt_share recover_proposals
+          sign_fallback_entry sign_commit_entries
+          valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) = (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators decrypt_share recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate v inp st_before)
+        as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_before, outputs, st_after, sent, new_packets,
+        (@input_timer_commands McpTimedParamsT v inp (tn_state net0 v)),
+        (tn_next_id net0), next_id'.
+      repeat split; assumption.
+    }
+  Qed.
+
   Lemma mcp_completion_event_source
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (ev : McpEventT) (slot_no : nat) :
@@ -73944,7 +74061,7 @@ Section McpLivenessProofs.
           [Hcompleted_output _Hbody]]]]]]].
     {
       destruct
-        (@mcp_honest_input_event_runs_honest_handler_with_packet_tags
+        (@mcp_liveness_honest_input_event_runs_honest_handler_with_valid_chunks
            tr net v inp ev Hexec Hhonest Hin Hinput)
         as [st_before Hinput_tags].
       destruct Hinput_tags as [outputs Hinput_tags].
@@ -73953,7 +74070,8 @@ Section McpLivenessProofs.
       destruct Hinput_tags as [new_packets Hinput_tags].
       destruct Hinput_tags as [timer_commands Hinput_tags].
       destruct Hinput_tags as [next_id Hinput_tags].
-      destruct Hinput_tags as [next_id_after [Hkind [Hhandler Htag]]].
+      destruct Hinput_tags as
+        [next_id_after [Hkind [Hhandler [Hchunks_valid Htag]]]].
       change (@event_outputs McpTimedParamsT v (MOutputCompleted slot_no) ev)
         in Hcompleted.
       unfold event_outputs in Hcompleted.
@@ -73963,7 +74081,7 @@ Section McpLivenessProofs.
       destruct
         (@mcp_honest_input_handler_completed_output_broadcasts_commit_evidence
            v dst inp st_before st_after outputs sent slot_no
-           Hhandler Hcompleted_output Hdst)
+           Hhandler Hchunks_valid Hcompleted_output Hdst)
         as [commit_msg [retained [chunks
           [Hsent [Hrecovery Hcommit_kind]]]]].
       destruct
@@ -74037,14 +74155,21 @@ Section McpLivenessProofs.
         as [pre [post [net_before [net_after [st_before [st_after
           [sent [next_id [next_id' Hbridge]]]]]]]]].
       destruct Hbridge as
-        [_Htr [_Hprefix [_Hstep [_Hsuffix
-          [_Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
+        [_Htr [Hprefix [_Hstep [_Hsuffix
+          [Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
+      destruct
+        (mcp_liveness_initialized_honest_local_chunks_valid
+           (tr:=pre) (net:=net_before) (v:=tp_dst p_in)
+           Hprefix Hhonest_dst)
+        as [st_valid [Hstate_valid Hchunks_valid]].
+      rewrite Hstate_before in Hstate_valid.
+      inversion Hstate_valid; subst st_valid.
       destruct
         (@mcp_honest_net_handler_completed_output_broadcasts_commit_evidence
            (local_clock (tp_dst p_in) (te_time ev))
            (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
            st_before st_after outputs sent slot_no
-           Hhandler Hcompleted_output Hdst)
+           Hhandler Hchunks_valid Hcompleted_output Hdst)
         as [commit_msg [retained [chunks
           [Hsent [_Hactive [Hrecovery Hcommit_kind]]]]]].
       destruct
@@ -74150,7 +74275,7 @@ Section McpLivenessProofs.
           [Hcompleted_output _Hbody]]]]]]].
     {
       destruct
-        (@mcp_honest_input_event_runs_honest_handler_with_packet_tags
+        (@mcp_liveness_honest_input_event_runs_honest_handler_with_valid_chunks
            tr net v inp ev Hexec Hhonest Hin Hinput)
         as [st_before Hinput_tags].
       destruct Hinput_tags as [outputs Hinput_tags].
@@ -74159,7 +74284,8 @@ Section McpLivenessProofs.
       destruct Hinput_tags as [new_packets Hinput_tags].
       destruct Hinput_tags as [timer_commands Hinput_tags].
       destruct Hinput_tags as [next_id Hinput_tags].
-      destruct Hinput_tags as [next_id_after [Hkind [Hhandler Htag]]].
+      destruct Hinput_tags as
+        [next_id_after [Hkind [Hhandler [Hchunks_valid Htag]]]].
       change (@event_outputs McpTimedParamsT v (MOutputCompleted slot_no) ev)
         in Hcompleted.
       unfold event_outputs in Hcompleted.
@@ -74169,7 +74295,7 @@ Section McpLivenessProofs.
       destruct
         (@mcp_honest_input_handler_completed_output_broadcasts_valid_commit_evidence
            v dst inp st_before st_after outputs sent slot_no
-           Hhandler Hcompleted_output Hdst)
+           Hhandler Hchunks_valid Hcompleted_output Hdst)
         as [commit_msg [opened [retained [chunks
           [_Hinput [Hopened_output [Hcommit_slot [Hsent
             [Hrecovery [Hbundle Hcommit_kind]]]]]]]]]].
@@ -74284,11 +74410,18 @@ Section McpLivenessProofs.
         [Htr [Hprefix [Hstep [_Hsuffix
           [Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
       destruct
+        (mcp_liveness_initialized_honest_local_chunks_valid
+           (tr:=pre) (net:=net_before) (v:=tp_dst p_in)
+           Hprefix Hhonest_dst)
+        as [st_valid [Hstate_valid Hchunks_valid]].
+      rewrite Hstate_before in Hstate_valid.
+      inversion Hstate_valid; subst st_valid.
+      destruct
         (@mcp_honest_net_handler_completed_output_broadcasts_valid_commit_evidence
            (local_clock (tp_dst p_in) (te_time ev))
            (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
            st_before st_after outputs sent slot_no
-           Hhandler Hcompleted_output Hdst)
+           Hhandler Hchunks_valid Hcompleted_output Hdst)
         as [commit_msg [retained [chunks
           [Hsent [Hactive [Hrecovery [Hbundle Hcommit_kind]]]]]]].
       destruct
