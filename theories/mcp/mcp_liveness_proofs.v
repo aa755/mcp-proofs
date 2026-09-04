@@ -24522,6 +24522,59 @@ Section McpLivenessProofs.
   Qed.
   *)
 
+  Lemma mcp_liveness_honest_sent_packet_delivered_across_gst
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @sent_in_trace McpTimedParamsT p tr ->
+    In (mcp_message_slot (tp_body p)) watched_slots ->
+    @honest_node Validator node_is_honest (tp_sender p) ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    reliable_delivery_deadline GST network_delta (tp_sent_at p) <=
+      tn_time net ->
+    exists delivered_packet deliver_ev outputs new_packets,
+      @same_packet_contents McpTimedParamsT p delivered_packet /\
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver
+          McpTimedParamsT delivered_packet outputs new_packets /\
+      te_time deliver_ev <=
+        reliable_delivery_deadline GST network_delta (tp_sent_at p).
+  Proof.
+    intros Hexec Henv Hsent Hwatched Hsender_honest Hdst_honest
+      Hdeadline_reached.
+    pose proof (mcp_liveness_reliable_delivery Henv) as Hsync.
+    unfold same_contents_reliable_delivery_across_gst in Hsync.
+    destruct
+      (Hsync p Hsent
+         (conj (conj Hsender_honest Hdst_honest) Hwatched)
+         Hdeadline_reached)
+      as [delivered_packet [Hsame
+        [deliver_ev [Hdelivery_in [Hdelivery_kind Hdelivery_time_le]]]]].
+    destruct (te_kind deliver_ev) as
+      [event_packet outputs new_packets
+      |event_packet outputs new_packets timer_commands
+      |input_dst input_value input_outputs input_packets input_timer_commands
+      |startup_node startup_outputs startup_packets startup_timer_commands
+      |timer_node fired_timer timer_outputs timer_packets timer_commands
+      |dropped_packet
+      |] eqn:Hkind.
+    2: {
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event; eauto.
+    }
+    all: try contradiction.
+    inversion Hdelivery_kind; subst event_packet.
+    exists delivered_packet, deliver_ev, outputs, new_packets.
+    repeat split; assumption.
+  Qed.
+
   Lemma mcp_liveness_honest_sent_packet_delivered_by_deadline
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)

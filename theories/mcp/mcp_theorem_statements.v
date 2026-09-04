@@ -1434,6 +1434,40 @@ Section McpTheoremStatements.
         tr (te_time ev) watched_slot signed.
 
   (**
+    Causal DA support for a fallback meta-block returned by MVBA.  Every
+    positive fallback QC in the callback value has an earlier honest send of
+    the assigned chunk addressed to each validator.  The source event need not
+    be a callback or a delivery event: in the executable Chorus handler it is
+    the fallback-vote event that simultaneously broadcasts the signed entry
+    and the re-encoded per-recipient chunks.
+
+    This predicate is an internal interface between the generic Chorus
+    liveness proof and the closed Cadence proof.  The public theorem derives it
+    from concrete fallback-QC validation, signature provenance, the honest
+    fallback handler, and the DA re-encoding contract; it is not a public
+    environment assumption.
+  *)
+  Definition mcp_mvba_fallback_chunk_causality_for_slot
+      (tr : list McpEventT) (watched_slot : SlotT) : Prop :=
+    forall callback sender mb cert proposer entry votes dst,
+      In callback tr ->
+      @event_input McpTimedParamsT
+        sender (MInputMvbaDecision watched_slot mb cert) callback ->
+      valid_mvba_input mb = true ->
+      In (proposer, EvidenceFallbackQC entry votes)
+        (metablock_evidence mb) ->
+      In dst validators ->
+      exists source_event source_packet chunk,
+        In source_event tr /\
+        te_time source_event <= te_time callback /\
+        In source_packet
+          (@event_sent_packets McpTimedParamsT source_event) /\
+        honest_node (tp_sender source_packet) /\
+        tp_dst source_packet = dst /\
+        tp_body source_packet = MMsgChunk chunk /\
+        chunk_matches_entry_for_recipient entry dst chunk = true.
+
+  (**
     A fast commit vote is usable for committing [entries] in slot [s] when the
     payload names exactly that slot and entry list, and verifies under a
     validator identity named inside the payload.
