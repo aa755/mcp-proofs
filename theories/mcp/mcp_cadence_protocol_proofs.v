@@ -1494,29 +1494,19 @@ Section McpCadenceProtocolProofs.
       inversion Hopen; subst; simpl; lia.
     }
     destruct
-      (finalization_certificate_for
-         s
-         (mls_finalization_certificates
-            (open_slot_and_skip_lower s st))) as [retained|]
-      eqn:Hretained.
-    {
-      destruct
-        (retained_finalization_certificate_valid
-           validators sign_fallback_entry sign_commit_entries valid_commit_vote
-           valid_fast_commit_certificate retained)
-        eqn:Hvalid_retained.
-      {
-        intros Hopen.
-        inversion Hopen; subst; clear Hopen.
-        reflexivity.
-      }
-      {
-        intros Hopen.
-        inversion Hopen; subst; simpl; lia.
-      }
-    }
+      (honest_open_slot_handler
+         validators recover_proposals sign_fallback_entry
+         sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+         me s st) as [[open_outputs open_state] open_sent]
+      eqn:Hhandler.
     intros Hopen.
-    inversion Hopen; subst; simpl; lia.
+    inversion Hopen; subst; clear Hopen.
+    eapply
+      (honest_input_handler_completed_output_count_le_one
+         me (MInputOpenSlot s) st
+         (st' := st') (outs := outputs) (sent := sent)).
+    simpl.
+    exact Hhandler.
   Qed.
 
   Lemma cadence_open_scheduled_prefix_completed_output_count_le
