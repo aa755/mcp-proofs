@@ -39444,6 +39444,29 @@ Section CadenceConcreteSafety.
       tr = pre ++ effect :: post /\
       In cause (pre ++ [effect]).
 
+  Lemma cadence_event_at_or_before_cause_in
+      (tr : list CadenceConcreteEventT)
+      (cause effect : CadenceConcreteEventT) :
+    cadence_event_at_or_before tr cause effect ->
+    In cause tr.
+  Proof.
+    intros [pre [post [Htr Hcause]]].
+    apply in_app_iff in Hcause as [Hpre | Hcause].
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      left.
+      exact Hpre.
+    }
+    simpl in Hcause.
+    destruct Hcause as [-> |[]].
+    rewrite Htr.
+    apply in_app_iff.
+    right.
+    simpl.
+    auto.
+  Qed.
+
   (**
     Causal release of an honest fallback-path decryption share.
 
@@ -39875,21 +39898,23 @@ Section CadenceConcreteSafety.
           (cadence_concrete_signature_safe tr (tn_time net))) mb mb ->
       cadence_honest_commit_value_source
   | CadenceHonestCommitValueMvba
-      (ev : CadenceConcreteEventT)
+      (decision_ev : CadenceConcreteEventT)
+      (release_ev : CadenceConcreteEventT)
       (packet : CadenceConcretePacketT)
       (vote : FallbackCommitVoteRecordT)
       (now : GlobalTime)
       (mb : MetaBlockT)
       (cert : MvbaCert) :
-      In ev tr ->
-      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+      In release_ev tr ->
+      cadence_event_at_or_before tr decision_ev release_ev ->
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT release_ev) ->
       tp_sender packet = signer ->
       tp_body packet = CMsgChorus (MMsgFallbackCommitVote vote) ->
       fallback_commit_vote_voter vote = signer ->
       fallback_commit_vote_slot vote = s ->
       fallback_commit_vote_entries vote = entries ->
       @event_input CadenceConcreteTimedParamsT
-        signer (CInputMvbaDecision now s mb cert) ev ->
+        signer (CInputMvbaDecision now s mb cert) decision_ev ->
       valid_mvba_certificate mb cert = true ->
       metablock_slot mb = s ->
       metablock_entries mb = entries ->
@@ -39982,10 +40007,15 @@ Section CadenceConcreteSafety.
         (cadence_initialized_honest_fallback_share_release_causal
           (tr:=tr) (net:=net) ev packet (vote:=vote)
           Hexec Hhonest Hev Hpacket Hbody)
-        as [now [source_slot [mb [cert
-          [Hinput [Hvalid_input [Hvalid_cert
-            [Hmb_slot [Hvote_voter
-              [Hvote_slot [Hvote_entries _Hshare]]]]]]]]]]].
+        as [decision_ev [now [source_slot [mb [cert Hfacts]]]]].
+      destruct Hfacts as [Horder Hfacts].
+      destruct Hfacts as [Hinput Hfacts].
+      destruct Hfacts as [Hvalid_input Hfacts].
+      destruct Hfacts as [Hvalid_cert Hfacts].
+      destruct Hfacts as [Hmb_slot Hfacts].
+      destruct Hfacts as [Hvote_voter Hfacts].
+      destruct Hfacts as [Hvote_slot Hfacts].
+      destruct Hfacts as [Hvote_entries _Hshare].
       assert (Hsource_slot : source_slot = s).
       {
         rewrite <- Hvote_slot.
@@ -39998,17 +40028,23 @@ Section CadenceConcreteSafety.
           (cadence_safe_signature_relation
             (cadence_concrete_signature_safe tr (tn_time net))) mb mb).
       {
+        pose proof
+          (cadence_event_at_or_before_cause_in
+            (tr:=tr) (cause:=decision_ev) (effect:=ev) Horder)
+          as Hdecision_ev.
         eapply
-          (Hcallback (tp_sender packet) ev now (metablock_slot mb) mb cert
-            Hev Hinput).
+          (Hcallback (tp_sender packet) decision_ev now
+            (metablock_slot mb) mb cert Hdecision_ev Hinput).
       }
       (* Preserve which protocol path produced the honest signature. *)
       refine
         (CadenceHonestCommitValueMvba
           (tr:=tr) (signer:=signer)
           (s:=fallback_commit_vote_slot vote) (entries:=entries)
-          (vote:=vote) (mb:=mb) (cert:=cert) net ev packet now
-          Hev Hpacket Hsender Hbody Hvoter eq_refl Hentries
+          (decision_ev:=decision_ev) (release_ev:=ev)
+          (vote:=vote) (mb:=mb) (cert:=cert)
+          net packet now
+          Hev Horder Hpacket Hsender Hbody Hvoter eq_refl Hentries
           _ Hvalid_cert _ _ Hmb_safe).
       {
         rewrite Hvote_slot.
@@ -40658,8 +40694,10 @@ Section CadenceConcreteSafety.
           Hfast_ev Hfast_packet Hfast_sender Hfast_body Hfast_voter
           Hfast_slot Hfast_entries Hfast_valid Hfast_mb_slot
           Hfast_mb_entries Hfast_mb_safe
-        |mvba_ev mvba_packet mvba_vote now source_mb source_cert
-          Hmvba_ev Hmvba_packet Hmvba_sender Hmvba_body Hmvba_voter
+        |mvba_decision_ev mvba_release_ev mvba_packet mvba_vote
+          now source_mb source_cert
+          Hmvba_release_ev Hmvba_order Hmvba_packet
+          Hmvba_sender Hmvba_body Hmvba_voter
           Hmvba_slot Hmvba_entries Hmvba_input Hsource_valid
           Hsource_slot Hsource_entries Hsource_safe].
       {
@@ -40713,10 +40751,15 @@ Section CadenceConcreteSafety.
       {
         rewrite <- Hsource_entries.
         pose proof
+          (cadence_event_at_or_before_cause_in
+            (tr:=tr) (cause:=mvba_decision_ev)
+            (effect:=mvba_release_ev) Hmvba_order)
+          as Hmvba_decision_in.
+        pose proof
           (Hmvba_agreement
-            voter target mvba_ev target_ev now target_now s
+            voter target mvba_decision_ev target_ev now target_now s
             source_mb mb source_cert cert
-            Hhonest Htarget_honest Hmvba_ev Htarget_in
+            Hhonest Htarget_honest Hmvba_decision_in Htarget_in
             Hmvba_input Htarget_input Hsource_valid Hvalid_cert)
           as Hsame.
         subst mb.
@@ -40751,8 +40794,10 @@ Section CadenceConcreteSafety.
           Hfast_ev Hfast_packet Hfast_sender Hfast_body Hfast_voter
           Hfast_slot Hfast_entries Hsource_fast_valid Hfast_mb_slot
           Hfast_mb_entries Hfast_mb_safe
-        |mvba_ev mvba_packet mvba_vote now source_mb source_cert
-          Hmvba_ev Hmvba_packet Hmvba_sender Hmvba_body Hmvba_voter
+        |mvba_decision_ev mvba_release_ev mvba_packet mvba_vote
+          now source_mb source_cert
+          Hmvba_release_ev Hmvba_order Hmvba_packet
+          Hmvba_sender Hmvba_body Hmvba_voter
           Hmvba_slot Hmvba_entries Hmvba_input Hsource_valid
           Hsource_slot Hsource_entries Hsource_safe].
       {
@@ -40790,10 +40835,15 @@ Section CadenceConcreteSafety.
       {
         rewrite <- Hsource_entries.
         pose proof
+          (cadence_event_at_or_before_cause_in
+            (tr:=tr) (cause:=mvba_decision_ev)
+            (effect:=mvba_release_ev) Hmvba_order)
+          as Hmvba_decision_in.
+        pose proof
           (Hmvba_agreement
-            voter target mvba_ev target_ev now target_now s
+            voter target mvba_decision_ev target_ev now target_now s
             source_mb mb source_cert cert
-            Hhonest Htarget_honest Hmvba_ev Htarget_in
+            Hhonest Htarget_honest Hmvba_decision_in Htarget_in
             Hmvba_input Htarget_input Hsource_valid Hvalid_cert)
           as Hsame.
         subst mb.
@@ -40866,8 +40916,10 @@ Section CadenceConcreteSafety.
         Hfast_ev1 Hfast_packet1 Hfast_sender1 Hfast_body1 Hfast_voter1
         Hfast_slot1 Hfast_entries1 Hfast_valid1 Hfast_mb_slot1
         Hfast_mb_entries1 Hfast_mb_safe1
-      |mvba_ev1 mvba_packet1 mvba_vote1 now1 source_mb1 source_cert1
-        Hmvba_ev1 Hmvba_packet1 Hmvba_sender1 Hmvba_body1 Hmvba_voter1
+      |mvba_decision_ev1 mvba_release_ev1 mvba_packet1 mvba_vote1
+        now1 source_mb1 source_cert1
+        Hmvba_release_ev1 Hmvba_order1 Hmvba_packet1
+        Hmvba_sender1 Hmvba_body1 Hmvba_voter1
         Hmvba_slot1 Hmvba_entries1 Hmvba_input1 Hsource_valid1
         Hsource_slot1 Hsource_entries1 Hsource_safe1].
     {
@@ -40888,8 +40940,10 @@ Section CadenceConcreteSafety.
           Hfast_ev2 Hfast_packet2 Hfast_sender2 Hfast_body2 Hfast_voter2
           Hfast_slot2 Hfast_entries2 Hfast_valid2 Hfast_mb_slot2
           Hfast_mb_entries2 Hfast_mb_safe2
-        |mvba_ev2 mvba_packet2 mvba_vote2 now2 source_mb2 source_cert2
-          Hmvba_ev2 Hmvba_packet2 Hmvba_sender2 Hmvba_body2 Hmvba_voter2
+        |mvba_decision_ev2 mvba_release_ev2 mvba_packet2 mvba_vote2
+          now2 source_mb2 source_cert2
+          Hmvba_release_ev2 Hmvba_order2 Hmvba_packet2
+          Hmvba_sender2 Hmvba_body2 Hmvba_voter2
           Hmvba_slot2 Hmvba_entries2 Hmvba_input2 Hsource_valid2
           Hsource_slot2 Hsource_entries2 Hsource_safe2].
       {
@@ -40926,9 +40980,14 @@ Section CadenceConcreteSafety.
       }
       {
         rewrite <- Hsource_entries2.
+        pose proof
+          (cadence_event_at_or_before_cause_in
+            (tr:=tr) (cause:=mvba_decision_ev2)
+            (effect:=mvba_release_ev2) Hmvba_order2)
+          as Hmvba_decision_in2.
         eapply
           (cadence_commit_quorum_agrees_with_certified_mvba
-            (target:=voter2) mvba_ev2 now2
+            (target:=voter2) mvba_decision_ev2 now2
             (mb:=source_mb2) (cert:=source_cert2)).
         {
           exact Hexec.
@@ -40970,7 +41029,7 @@ Section CadenceConcreteSafety.
           exact Hhonest2.
         }
         {
-          exact Hmvba_ev2.
+          exact Hmvba_decision_in2.
         }
         {
           exact Hmvba_input2.
@@ -40980,9 +41039,14 @@ Section CadenceConcreteSafety.
     {
       symmetry.
       rewrite <- Hsource_entries1.
+      pose proof
+        (cadence_event_at_or_before_cause_in
+          (tr:=tr) (cause:=mvba_decision_ev1)
+          (effect:=mvba_release_ev1) Hmvba_order1)
+        as Hmvba_decision_in1.
       eapply
         (cadence_commit_quorum_agrees_with_certified_mvba
-          (target:=voter1) mvba_ev1 now1
+          (target:=voter1) mvba_decision_ev1 now1
           (mb:=source_mb1) (cert:=source_cert1)).
       {
         exact Hexec.
@@ -41024,7 +41088,7 @@ Section CadenceConcreteSafety.
         exact Hhonest1.
       }
       {
-        exact Hmvba_ev1.
+        exact Hmvba_decision_in1.
       }
       {
         exact Hmvba_input1.
