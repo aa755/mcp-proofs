@@ -2285,7 +2285,10 @@ Section McpLivenessProofs.
       In (MOutputLog log) outs.
   Proof.
     destruct inp as [proposal | opened | decision_slot mb cert];
-      simpl; intros Hhandler Hcompleted.
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hcompleted;
+      try unfold honest_open_slot_handler in Hhandler.
     {
       destruct
         (own_slot_proposal v proposal &&
@@ -2370,7 +2373,10 @@ Section McpLivenessProofs.
       In (MOutputLog log) outs.
   Proof.
     destruct inp as [proposal | opened | decision_slot mb cert];
-      simpl; intros Hhandler Hcompleted.
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hcompleted;
+      try unfold honest_open_slot_handler in Hhandler.
     {
       destruct
         (own_slot_proposal v proposal &&
@@ -2468,7 +2474,10 @@ Section McpLivenessProofs.
       In (MOutputLog log) outs.
   Proof.
     destruct inp as [proposal | opened | decision_slot mb cert];
-      simpl; intros Hrecover_slot Hhandler Hcompleted.
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hrecover_slot Hhandler Hcompleted;
+      try unfold honest_open_slot_handler in Hhandler.
     {
       destruct
         (own_slot_proposal v proposal &&

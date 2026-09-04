@@ -7401,7 +7401,10 @@ Section McpInputHandlerProofs.
     slot_number_opened
       (slot_number opened) (mls_open_slots st') = true.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hin.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -7477,7 +7480,10 @@ Section McpInputHandlerProofs.
     In (MOutputFinalized pv) outs ->
     In pv (mls_finalized_vectors st').
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hin.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -7548,7 +7554,10 @@ Section McpInputHandlerProofs.
     slot_number_completed slot_no (mls_completed_slots st) = false ->
     slot_number_skipped slot_no (mls_skipped_slots st') = true.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl;
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl;
       intros Hhandler Hin Hlower Hupper Hnot_opened Hnot_completed.
     {
       destruct
@@ -7627,7 +7636,10 @@ Section McpInputHandlerProofs.
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     opened_slots_source st outs st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -7737,7 +7749,10 @@ Section McpInputHandlerProofs.
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     exact_opened_slots_source st outs st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -7846,7 +7861,10 @@ Section McpInputHandlerProofs.
     In (MOutputCompleted slot_no) outs ->
     slot_number_completed slot_no (mls_completed_slots st') = true.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hin.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -7916,7 +7934,10 @@ Section McpInputHandlerProofs.
       slot_number opened = slot_no /\
       In (MOutputOpened opened) outs.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hin.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -7991,7 +8012,10 @@ Section McpInputHandlerProofs.
     In (MOutputCompleted slot_no) outs ->
     slot_number_skipped slot_no (mls_skipped_slots st) = false.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler Hin.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8063,7 +8087,10 @@ Section McpInputHandlerProofs.
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     completed_slots_source st outs st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl;
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl;
       intros Hhandler slot_no Hcompleted.
     {
       destruct
@@ -8169,7 +8196,10 @@ Section McpInputHandlerProofs.
         valid_mvba_certificate me inp st in
     completed_slots_preserved st st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8251,7 +8281,10 @@ Section McpInputHandlerProofs.
         valid_mvba_certificate me inp st in
     opened_slots_preserved st st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8325,7 +8358,10 @@ Section McpInputHandlerProofs.
         valid_mvba_certificate me inp st in
     skipped_slots_preserved st st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8397,7 +8433,10 @@ Section McpInputHandlerProofs.
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     skipped_slots_source st outs st'.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl; intros Hhandler.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8504,7 +8543,10 @@ Section McpInputHandlerProofs.
     mcp_local_state_wf st'.
   Proof.
     intros Hrecover Hwf.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8612,7 +8654,10 @@ Section McpInputHandlerProofs.
     mcp_local_state_uses_slots slot_ok st'.
   Proof.
     intros Hrecover_slot Hmvba_slot Hopen_slot Huses.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8733,7 +8778,10 @@ Section McpInputHandlerProofs.
     mcp_local_state_vectors_satisfy P st'.
   Proof.
     intros Hfast_vector Hfallback_vector Hmvba_vector Hsatisfy.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -8835,7 +8883,10 @@ Section McpInputHandlerProofs.
     mcp_local_state_log_resolution_wf st'.
   Proof.
     intros Hrecover_slot Hresolution.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -9028,7 +9079,10 @@ Section McpInputHandlerProofs.
       | _ => 0
       end.
   Proof.
-    destruct inp as [proposal|s|s mb cert]; simpl.
+    destruct inp as [proposal|s|s mb cert];
+      cbn [honest_input_handler];
+      try unfold honest_open_slot_handler in *;
+      simpl.
     {
       destruct
         (own_slot_proposal me proposal &&
@@ -9175,9 +9229,11 @@ Section McpInputTimerCommandProofs.
     slot_phase_timer_commands network_delta phase_gap clock_epsilon s.
   Proof.
     simpl.
-    destruct (slot_opened s st || slot_resolved s st);
+    destruct (slot_opened s st || slot_resolved s st) eqn:Hguard;
       intros Hhandler Hopened.
     {
+      unfold honest_input_handler, honest_open_slot_handler in Hhandler.
+      rewrite Hguard in Hhandler.
       inversion Hhandler; subst; simpl in Hopened.
       contradiction.
     }
