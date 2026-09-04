@@ -13661,15 +13661,19 @@ Section CadenceConcreteSafety.
         constructor.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st).
+      unfold honest_open_slot_handler in Hhandler.
+      destruct (slot_opened s st || slot_resolved s st) eqn:Hresolved.
       {
         inversion Hhandler; subst outputs.
         constructor.
       }
-      set (opened := open_slot_and_skip_lower s st) in *.
       destruct
-        (finalization_certificate_for
-           s (mls_finalization_certificates opened))
+        (ready_finalization_certificate_for
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries cadence_valid_commit_vote
+          cadence_valid_fast_commit_certificate s
+          (open_slot_and_skip_lower s st)
+          (mls_finalization_certificates (open_slot_and_skip_lower s st)))
         as [retained|] eqn:Hretained.
       {
         destruct
@@ -13677,22 +13681,34 @@ Section CadenceConcreteSafety.
              validators cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_commit_vote
-             cadence_valid_fast_commit_certificate retained).
+             cadence_valid_fast_commit_certificate retained) eqn:Hvalid.
         {
           destruct
-            (finalize_retained_certificate (MvbaCert := MvbaCert)
-               validators recover_proposals retained opened)
-            as [[retained_outputs retained_state] retained_sent]
-            eqn:Hfinalize.
-          inversion Hhandler; subst outputs.
-          constructor.
+            (retained_finalization_recovery_ready
+              validators cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries cadence_valid_commit_vote
+              cadence_valid_fast_commit_certificate retained
+              (open_slot_and_skip_lower s st)) eqn:Hready.
           {
+            destruct
+              (finalize_retained_certificate (MvbaCert := MvbaCert)
+                 validators recover_proposals retained
+                 (open_slot_and_skip_lower s st))
+              as [[retained_outputs retained_state] retained_sent]
+              eqn:Hfinalize.
+            inversion Hhandler; subst outputs.
             constructor.
+            {
+              constructor.
+            }
+            {
+              eapply
+                cadence_finalize_retained_certificate_outputs_signatures_safe.
+              exact Hfinalize.
+            }
           }
           {
-            unfold finalize_retained_certificate, emit_finalization_outputs
-              in Hfinalize.
-            inversion Hfinalize; subst retained_outputs.
+            inversion Hhandler; subst outputs.
             repeat constructor.
           }
         }
