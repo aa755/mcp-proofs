@@ -10739,48 +10739,18 @@ Section CadenceConcreteSafety.
       }
     }
     {
-      destruct (slot_opened opened st || slot_resolved opened st).
+      intros Hhandler.
+      destruct (slot_opened opened st || slot_resolved opened st) eqn:Hresolved.
       {
-        intros Hhandler.
+        unfold honest_open_slot_handler in Hhandler.
+        rewrite Hresolved in Hhandler.
         inversion Hhandler; subst.
         reflexivity.
       }
-      remember (open_slot_and_skip_lower opened st) as opened_state.
-      destruct
-        (finalization_certificate_for
-           opened (mls_finalization_certificates opened_state))
-        as [retained |] eqn:Hretained.
-      {
-        destruct
-          (retained_finalization_certificate_valid
-             validators cadence_validator_sign_fallback_entry
-             cadence_validator_sign_commit_entries
-             cadence_valid_commit_vote
-             cadence_valid_fast_commit_certificate retained).
-        {
-          destruct
-            (finalize_retained_certificate (MvbaCert := MvbaCert)
-               validators recover_proposals retained opened_state)
-            as [[finalization_outputs finalization_state]
-                finalization_sent] eqn:Hfinalize.
-          intros Hhandler.
-          inversion Hhandler; subst.
-          rewrite
-            (cadence_finalize_retained_certificate_preserves_retained_certificates
-               Hfinalize).
-          apply cadence_open_slot_preserves_retained_certificates.
-        }
-        {
-          intros Hhandler.
-          inversion Hhandler; subst.
-          apply cadence_open_slot_preserves_retained_certificates.
-        }
-      }
-      {
-        intros Hhandler.
-        inversion Hhandler; subst.
-        apply cadence_open_slot_preserves_retained_certificates.
-      }
+      eapply cadence_open_chorus_slot_preserves_retained_certificates.
+      unfold cadence_open_chorus_slot.
+      rewrite Hresolved, Hhandler.
+      reflexivity.
     }
     {
       case_bool_decide;
