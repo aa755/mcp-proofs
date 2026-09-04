@@ -100,6 +100,25 @@ Section CadenceParametricity.
       (certB : ConcreteFastCommitCert SigB) : Prop :=
     Forall2 (@CommitVoteRecord_R Validator Root Share SigA SigB Sig_R) certA certB.
 
+  Inductive RetainedFinalizationCertificate_R
+      {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop)
+      : @RetainedFinalizationCertificate Validator Root Share SigA
+          (ConcreteFastCommitCert SigA) ->
+        @RetainedFinalizationCertificate Validator Root Share SigB
+          (ConcreteFastCommitCert SigB) -> Prop :=
+  | RetainedFastCommitCertificate_R s entries certA certB :
+      @ConcreteFastCommitCert_R SigA SigB Sig_R certA certB ->
+      RetainedFinalizationCertificate_R
+        (RetainedFastCommitCertificate s entries certA)
+        (RetainedFastCommitCertificate s entries certB)
+  | RetainedFallbackCommitCertificate_R s entries certA certB :
+      Forall2
+        (@FallbackCommitVoteRecord_R Validator Root Share SigA SigB Sig_R)
+        certA certB ->
+      RetainedFinalizationCertificate_R
+        (RetainedFallbackCommitCertificate s entries certA)
+        (RetainedFallbackCommitCertificate s entries certB).
+
   Inductive ConcreteMcpMessage_R
       {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop)
       : McpMessageT SigA -> McpMessageT SigB -> Prop :=
@@ -140,6 +159,14 @@ Section CadenceParametricity.
       ConcreteMcpMessage_R
         (MMsgFallbackCommitQC s entries certA)
         (MMsgFallbackCommitQC s entries certB)
+  | ConcreteMMsgRecoveryBundle_R certA certB chunksA chunksB :
+      @RetainedFinalizationCertificate_R SigA SigB Sig_R certA certB ->
+      Forall2
+        (@ChunkMessage_R Validator Root Chunk MerkleProof SigA SigB Sig_R)
+        chunksA chunksB ->
+      ConcreteMcpMessage_R
+        (MMsgRecoveryBundle certA chunksA)
+        (MMsgRecoveryBundle certB chunksB)
   | ConcreteMMsgCommit_R s mbA mbB cert :
       @MetaBlock_R Validator Root SigA SigB Sig_R mbA mbB ->
       ConcreteMcpMessage_R
