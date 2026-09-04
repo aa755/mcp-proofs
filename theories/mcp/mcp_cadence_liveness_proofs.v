@@ -2719,28 +2719,11 @@ Section McpCadenceLivenessProofs.
     }
     {
       destruct
-        (finalization_certificate_for
-           s
-           (mls_finalization_certificates
-              (open_slot_and_skip_lower s chorus))) as [retained|].
-      {
-        destruct
-          (retained_finalization_certificate_valid
-             validators sign_fallback_entry sign_commit_entries
-             valid_commit_vote valid_fast_commit_certificate retained).
-        {
-          intros Hhandler _Hopened.
-          inversion Hhandler; subst.
-          simpl.
-          auto.
-        }
-        {
-          intros Hhandler _Hopened.
-          inversion Hhandler; subst.
-          simpl.
-          auto.
-        }
-      }
+        (honest_open_slot_handler (MvbaCert:=MvbaCert)
+           validators recover_proposals sign_fallback_entry
+           sign_commit_entries valid_commit_vote
+           valid_fast_commit_certificate me s chorus)
+        as [[open_outputs open_state] open_sent].
       intros Hhandler _Hopened.
       inversion Hhandler; subst.
       simpl.
@@ -2986,27 +2969,114 @@ Section McpCadenceLivenessProofs.
       me (MInputOpenSlot opened) st = (outputs, st', sent).
   Proof using Type decrypt_share valid_mvba_input valid_mvba_certificate.
     intros Hopen.
-    unfold cadence_open_chorus_slot, honest_input_handler in Hopen |- *.
-    destruct (slot_opened opened st || slot_resolved opened st).
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened opened st || slot_resolved opened st)
+      eqn:Hresolved.
     {
       inversion Hopen; subst; clear Hopen.
+      cbn [honest_input_handler].
+      unfold honest_open_slot_handler.
+      rewrite Hresolved.
       reflexivity.
     }
     destruct
-      (finalization_certificate_for
-         opened
-         (mls_finalization_certificates
-            (open_slot_and_skip_lower opened st))) as [retained|].
+      (honest_open_slot_handler (MvbaCert:=MvbaCert)
+         validators recover_proposals sign_fallback_entry
+         sign_commit_entries valid_commit_vote
+         valid_fast_commit_certificate me opened st)
+      as [[open_outputs open_state] open_sent] eqn:Hhandler.
+    inversion Hopen; subst; clear Hopen.
+    cbn [honest_input_handler].
+    exact Hhandler.
+  Qed.
+
+  Lemma cadence_liveness_honest_open_input_slot_state_transition
+      (me : Validator) (opened target : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _
+      validators decrypt_share recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate
+      valid_mvba_input valid_mvba_certificate
+      me (MInputOpenSlot opened) st = (outputs, st', sent) ->
+    get_slot_state target st' = get_slot_state target st \/
+    get_slot_state target st' =
+      mark_slot_finalized (get_slot_state target st).
+  Proof using Type.
+    intros Hhandler.
+    cbn [honest_input_handler] in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
+    destruct (slot_opened opened st || slot_resolved opened st).
+    {
+      inversion Hhandler; subst; clear Hhandler.
+      left.
+      reflexivity.
+    }
+    set (opened_state := open_slot_and_skip_lower opened st).
+    fold opened_state in Hhandler.
+    destruct
+      (ready_finalization_certificate_for
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         opened opened_state (mls_finalization_certificates opened_state))
+      as [retained |] eqn:Hretained.
     {
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_commit_vote valid_fast_commit_certificate retained);
-        inversion Hopen; subst; clear Hopen;
-        reflexivity.
+           valid_commit_vote valid_fast_commit_certificate retained)
+        eqn:Hvalid.
+      {
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate
+             retained opened_state) eqn:Hready.
+        {
+          destruct
+            (@finalize_retained_certificate
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators recover_proposals retained opened_state)
+            as [[finalization_outputs finalization_state] finalization_sent]
+            eqn:Hfinalize.
+          inversion Hhandler; subst; clear Hhandler.
+          destruct
+            (mcp_liveness_finalize_retained_certificate_slot_state_transition
+               Hfinalize target)
+            as [Hsame | Hmarked].
+          {
+            left.
+            etransitivity; [exact Hsame |].
+            subst opened_state.
+            apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+          }
+          {
+            right.
+            rewrite Hmarked.
+            subst opened_state.
+            rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+            reflexivity.
+          }
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        left.
+        subst opened_state.
+        apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      left.
+      subst opened_state.
+      apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
     }
-    inversion Hopen; subst; clear Hopen.
-    reflexivity.
+    inversion Hhandler; subst; clear Hhandler.
+    left.
+    subst opened_state.
+    apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
   Qed.
 
   Lemma cadence_liveness_open_chorus_slot_slot_state_transition
@@ -3025,7 +3095,7 @@ Section McpCadenceLivenessProofs.
       mark_slot_finalized (get_slot_state target st).
   Proof using Type decrypt_share valid_mvba_input valid_mvba_certificate.
     intros Hopen.
-    eapply mcp_liveness_honest_input_handler_slot_state_transition.
+    eapply cadence_liveness_honest_open_input_slot_state_transition.
     eapply cadence_liveness_open_chorus_slot_as_input.
     exact Hopen.
   Qed.
