@@ -312,6 +312,7 @@ Section McpCadenceChorusProjectionProofs.
     intros Hhandler Hin.
     unfold run_honest_input in Hhandler.
     cbn [honest_input_handler] in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened opened st || slot_resolved opened st).
     {
       inversion Hhandler; subst; clear Hhandler.
@@ -322,8 +323,11 @@ Section McpCadenceChorusProjectionProofs.
       set (opened_state := open_slot_and_skip_lower opened st).
       fold opened_state in Hhandler.
       destruct
-        (finalization_certificate_for
-           opened (mls_finalization_certificates opened_state))
+        (ready_finalization_certificate_for
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate
+           opened opened_state
+           (mls_finalization_certificates opened_state))
         as [retained |] eqn:Hretained.
       {
         destruct
@@ -333,31 +337,44 @@ Section McpCadenceChorusProjectionProofs.
           eqn:Hvalid.
         {
           destruct
-            (@finalize_retained_certificate
-               Validator Payload Root Chunk MerkleProof Share Sig
-               FastCommitCert MvbaCert _
-               validators recover_proposals retained opened_state)
-            as [[cert_outputs cert_state] cert_sent]
-            eqn:Hfinalize.
-          inversion Hhandler; subst; clear Hhandler.
-          unfold finalize_retained_certificate in Hfinalize.
-          destruct
-            (@emit_finalization_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig
-               FastCommitCert
-               (retained_finalization_slot retained)
-               (recover_proposals
-                  (retained_finalization_slot retained)
-                  (retained_finalization_entries retained))
-               opened_state)
-            as [finalization_outputs finalization_state]
-            eqn:Hfinalization.
-          inversion Hfinalize; subst; clear Hfinalize.
-          unfold emit_finalization_outputs in Hfinalization.
-          inversion Hfinalization; subst; clear Hfinalization.
-          simpl in Hin.
-          destruct Hin as [Heq | [Heq | [Heq | [Heq | []]]]];
-            inversion Heq.
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate
+               retained opened_state) eqn:Hready.
+          {
+            destruct
+              (@finalize_retained_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
+                 validators recover_proposals retained opened_state)
+              as [[cert_outputs cert_state] cert_sent]
+              eqn:Hfinalize.
+            inversion Hhandler; subst; clear Hhandler.
+            unfold finalize_retained_certificate in Hfinalize.
+            destruct
+              (@emit_finalization_outputs
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert
+                 (retained_finalization_slot retained)
+                 (recover_proposals
+                    (retained_finalization_slot retained)
+                    (retained_finalization_entries retained))
+                 opened_state)
+              as [finalization_outputs finalization_state]
+              eqn:Hfinalization.
+            inversion Hfinalize; subst; clear Hfinalize.
+            unfold emit_finalization_outputs in Hfinalization.
+            inversion Hfinalization; subst; clear Hfinalization.
+            simpl in Hin.
+            destruct Hin as [Heq | [Heq | [Heq | [Heq | []]]]];
+              inversion Heq.
+          }
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            simpl in Hin.
+            destruct Hin as [Heq | [Heq | []]];
+              inversion Heq.
+          }
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -2151,9 +2168,10 @@ Section McpCadenceChorusProjectionProofs.
       @broadcast
         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
         validators
-        (@retained_finalization_message
-           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-           cert).
+        (@retained_finalization_recovery_message
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert
+           _ cert st).
   Proof.
     unfold finalize_retained_certificate, emit_finalization_outputs.
     intros Hfinal.
@@ -2193,6 +2211,8 @@ Section McpCadenceChorusProjectionProofs.
     }
     split.
     {
+      unfold retained_finalization_recovery_message.
+      rewrite Hslot.
       reflexivity.
     }
     constructor.
@@ -2307,6 +2327,7 @@ Section McpCadenceChorusProjectionProofs.
     }
     unfold run_open_chorus_slot, cadence_open_chorus_slot in Hsource.
     unfold run_honest_input, honest_input_handler in Htarget.
+    unfold honest_open_slot_handler in Htarget.
     unfold run_honest_input_timer_commands, honest_input_timer_commands.
     rewrite <- Hguard in Htarget |- *.
     destruct
