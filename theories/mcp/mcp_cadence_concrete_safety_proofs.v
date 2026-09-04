@@ -39318,6 +39318,120 @@ Section CadenceConcreteSafety.
       left; exact Hpending.
   Qed.
 
+  Lemma cadence_timed_step_star_honest_pending_mvba_decision_source
+      (net net' : CadenceConcreteNetworkT)
+      (tr : list CadenceConcreteEventT)
+      (v : Validator) (target : SlotT) (decision : MetaBlockT)
+      (st st' : CadenceLocalStateT) :
+    @timed_step_star CadenceConcreteTimedParamsT net net' tr ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    mss_pending_mvba_decision
+      (get_slot_state target (cls_chorus st')) = Some decision ->
+    mss_pending_mvba_decision
+      (get_slot_state target (cls_chorus st)) = Some decision \/
+    exists source_ev now cert,
+      In source_ev tr /\
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now target decision cert) source_ev /\
+      cadence_valid_mvba_input decision = true /\
+      valid_mvba_certificate decision cert = true /\
+      metablock_slot decision = target.
+  Proof.
+    intros Hsteps.
+    revert st st'.
+    induction Hsteps as
+      [ net0
+      | net1 net2 net3 ev rest Hstep Hrest IH ];
+      intros st0 st3 Hstate0 Hstate3 Hpending.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      left.
+      exact Hpending.
+    }
+    destruct
+      (cadence_timed_step_preserves_honest_state_shape_for_node
+        (net:=net1) (net':=net2) (ev:=ev)
+        (st:=st0) v Hstep Hstate0)
+      as [st2 Hstate2].
+    destruct (IH st2 st3 Hstate2 Hstate3 Hpending) as
+      [Hmiddle | Hsource].
+    {
+      destruct
+        (cadence_timed_step_honest_pending_mvba_decision_source
+          (net:=net1) (net':=net2) (ev:=ev) v target
+          (decision:=decision) (st:=st0) (st':=st2)
+          Hstep Hstate0 Hstate2 Hmiddle)
+        as [Hbefore | Hsource].
+      {
+        left.
+        exact Hbefore.
+      }
+      destruct Hsource as
+        [now [cert
+          [Hinput [Hvalid_input [Hvalid_cert Hslot]]]]].
+      right.
+      exists ev, now, cert.
+      repeat split; try assumption.
+      simpl.
+      auto.
+    }
+    destruct Hsource as
+      [source_ev [now [cert
+        [Hsource_in [Hinput [Hvalid_input [Hvalid_cert Hslot]]]]]]].
+    right.
+    exists source_ev, now, cert.
+    repeat split; try assumption.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_initialized_honest_pending_mvba_decision_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (v : Validator) (target : SlotT) (decision : MetaBlockT)
+      (st : CadenceLocalStateT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = CadenceHonestNodeState st ->
+    mss_pending_mvba_decision
+      (get_slot_state target (cls_chorus st)) = Some decision ->
+    exists source_ev now cert,
+      In source_ev tr /\
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now target decision cert) source_ev /\
+      cadence_valid_mvba_input decision = true /\
+      valid_mvba_certificate decision cert = true /\
+      metablock_slot decision = target.
+  Proof.
+    intros Hexec Hhonest Hstate Hpending.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@cadence_initial_honest_node_state_shape
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT
+        CadenceByzantineDataT
+        node_is_honest cadence_concrete_byzantine_init v Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_honest_pending_mvba_decision_source
+        (net:=@timed_init_network CadenceConcreteTimedParamsT)
+        (net':=net) (tr:=tr) v target
+        (decision:=decision) (st:=initial_state) (st':=st)
+        Hexec Hinitial_state Hstate Hpending)
+      as [Hinitial_pending | Hsource].
+    {
+      unfold cadence_initial_node_state in Hinitial_state.
+      rewrite Hhonest in Hinitial_state.
+      inversion Hinitial_state; subst initial_state.
+      cbn
+        [cadence_initial_local_state get_slot_state lookup_slot_state
+         initial_mcp_local_state initial_slot_state]
+        in Hinitial_pending.
+      discriminate.
+    }
+    exact Hsource.
+  Qed.
+
   (**
     Causal release of an honest fallback-path decryption share.
 
