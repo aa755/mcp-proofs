@@ -74758,6 +74758,7 @@ Section McpLivenessProofs.
       exact Hvalid.
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         intros Hhandler Hvalid.
@@ -77409,6 +77410,7 @@ Section McpLivenessProofs.
       apply mcp_liveness_local_chunks_incl_refl.
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         intros Hhandler.
@@ -78445,6 +78447,7 @@ Section McpLivenessProofs.
       }
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         intros Hhandler.
@@ -80339,6 +80342,7 @@ Section McpLivenessProofs.
   Proof.
     intros Hhandler Hopened Hin Hslot Hready.
     cbn [honest_input_handler] in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened s st || slot_resolved s st).
     {
       inversion Hhandler; subst.
@@ -86609,6 +86613,7 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; simpl in Hopened; contradiction.
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st || slot_resolved s st).
       {
         inversion Hhandler; subst; simpl in Hopened.
@@ -86619,7 +86624,8 @@ Section McpLivenessProofs.
            validators sign_fallback_entry sign_commit_entries valid_commit_vote
            valid_fast_commit_certificate
            s (open_slot_and_skip_lower s st)
-           (mls_finalization_certificates (add_open_slot s st))) as [retained|] eqn:Hretained.
+           (mls_finalization_certificates (open_slot_and_skip_lower s st)))
+        as [retained |] eqn:Hretained.
       {
         destruct
           (retained_finalization_certificate_valid
@@ -87188,6 +87194,7 @@ Section McpLivenessProofs.
     {
       pose proof Hhandler as Hhandler_open.
       cbn in Hhandler_open.
+      unfold honest_open_slot_handler in Hhandler_open.
       destruct
         (slot_opened opened st_before || slot_resolved opened st_before)
         eqn:Hopen_guard.
@@ -87271,6 +87278,7 @@ Section McpLivenessProofs.
       intros slot_no Hcompleted Hnot_skipped.
       pose proof Hhandler as Hhandler_open.
       cbn in Hhandler_open.
+      unfold honest_open_slot_handler in Hhandler_open.
       destruct
         (slot_opened opened st_before || slot_resolved opened st_before).
       {
@@ -87283,7 +87291,8 @@ Section McpLivenessProofs.
            validators sign_fallback_entry sign_commit_entries valid_commit_vote
            valid_fast_commit_certificate
            opened (open_slot_and_skip_lower opened st_before)
-           (mls_finalization_certificates (add_open_slot opened st_before))) as [retained|].
+           (mls_finalization_certificates
+              (open_slot_and_skip_lower opened st_before))) as [retained|].
       {
         destruct
           (retained_finalization_certificate_valid
@@ -87308,6 +87317,7 @@ Section McpLivenessProofs.
       intros Hselected.
       pose proof Hhandler as Hhandler_open.
       cbn in Hhandler_open.
+      unfold honest_open_slot_handler in Hhandler_open.
       destruct
         (slot_opened opened st_before || slot_resolved opened st_before).
       {
@@ -87320,7 +87330,8 @@ Section McpLivenessProofs.
            validators sign_fallback_entry sign_commit_entries valid_commit_vote
            valid_fast_commit_certificate
            opened (open_slot_and_skip_lower opened st_before)
-           (mls_finalization_certificates (add_open_slot opened st_before))) as [retained|]
+           (mls_finalization_certificates
+              (open_slot_and_skip_lower opened st_before))) as [retained|]
         eqn:Hretained.
       {
         destruct
@@ -89460,6 +89471,7 @@ Section McpLivenessProofs.
     simpl in Hcompleted.
     destruct Hcompleted as [_ Hcompleted_output].
     simpl in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened opened st_before || slot_resolved opened st_before)
       eqn:Hguard.
     {
@@ -89472,7 +89484,8 @@ Section McpLivenessProofs.
            validators sign_fallback_entry sign_commit_entries valid_commit_vote
            valid_fast_commit_certificate
            opened (open_slot_and_skip_lower opened st_before)
-           (mls_finalization_certificates (add_open_slot opened st_before))) as [retained|]
+           (mls_finalization_certificates
+              (open_slot_and_skip_lower opened st_before))) as [retained|]
       eqn:Hretained.
     {
       destruct
@@ -89650,6 +89663,7 @@ Section McpLivenessProofs.
       }
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st || slot_resolved s st) eqn:Hguard.
       {
         inversion Hhandler; subst; clear Hhandler; simpl in *.
@@ -89660,7 +89674,8 @@ Section McpLivenessProofs.
            validators sign_fallback_entry sign_commit_entries valid_commit_vote
            valid_fast_commit_certificate
            s (open_slot_and_skip_lower s st)
-           (mls_finalization_certificates (add_open_slot s st))) as [retained|]
+           (mls_finalization_certificates (open_slot_and_skip_lower s st)))
+        as [retained |]
         eqn:Hretained.
       {
         destruct
