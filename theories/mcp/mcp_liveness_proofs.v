@@ -69769,7 +69769,10 @@ Section McpLivenessProofs.
         MMsgFallbackCommitVote fallback_commit_vote) \/
     (exists s entries cert,
       erm_message (effective_received_message src msg) =
-        MMsgFallbackCommitQC s entries cert).
+        MMsgFallbackCommitQC s entries cert) \/
+    (exists cert chunks,
+      erm_message (effective_received_message src msg) =
+        MMsgRecoveryBundle cert chunks).
   Proof.
     destruct_effective_mcp_message src msg;
       simpl; intros Hhandler Hcompleted.
@@ -69904,7 +69907,19 @@ Section McpLivenessProofs.
       right.
       right.
       right.
+      left.
       exists fallback_qc_slot, fallback_entries, fallback_cert.
+      reflexivity.
+    }
+    {
+      right.
+      right.
+      right.
+      right.
+      right.
+      right.
+      right.
+      exists recovery_cert, recovery_chunks.
       reflexivity.
     }
     {
