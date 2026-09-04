@@ -1128,6 +1128,35 @@ Section McpParametricity.
         end.
       Qed.
 
+      Lemma metablock_fallback_qc_signature_safe :
+        forall (mb : MetaBlockT Sig) proposer entry votes signed,
+          @MetaBlock_R Sig Sig SignatureSafe_R mb mb ->
+          In (proposer, EvidenceFallbackQC entry votes)
+            (metablock_evidence mb) ->
+          In signed votes ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof using Type.
+        intros mb proposer entry votes signed Hmb Hin_evidence Hin_signed.
+        destruct Hmb as [_Hslot Hevidence _Hcert].
+        pose proof
+          (@forall2_self_in_rel
+             (Validator * @Evidence Validator Root Sig)
+             (@EvidenceItem_R Sig Sig SignatureSafe_R)
+             (metablock_evidence mb)
+             (proposer, EvidenceFallbackQC entry votes)
+             Hevidence Hin_evidence)
+          as Hitem.
+        destruct Hitem as [_Hproposer Hevidence_item].
+        inversion Hevidence_item; subst.
+        match goal with
+        | Hvotes :
+            Forall2 (@SignedEntry_R Sig Sig SignatureSafe_R) votes votes
+          |- _ =>
+            eapply signed_entry_signature_safe_from_forall2;
+            [exact Hvotes | exact Hin_signed]
+        end.
+      Qed.
+
       Lemma message_fast_block_fast_qc_signature_safe :
         forall (s : SlotT) (mb : MetaBlockT Sig)
           proposer entry votes signed,
