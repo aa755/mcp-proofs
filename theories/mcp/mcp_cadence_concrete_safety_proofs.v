@@ -18274,6 +18274,31 @@ Section CadenceConcreteSafety.
     apply cadence_finalize_retained_certificate_path_vote.
   Qed.
 
+  Lemma cadence_process_retained_finalization_certificate_path_vote
+      (target : SlotT) (cert : RetainedFinalizationCertificate)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_retained_finalization_certificate
+      validators recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate cert st =
+      (outputs, st', sent) ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries cadence_valid_commit_vote
+        cadence_valid_fast_commit_certificate cert st).
+    {
+      apply cadence_finalize_retained_certificate_path_vote.
+    }
+    intro Hstep; inversion Hstep; reflexivity.
+  Qed.
+
   Lemma cadence_continue_after_chunk_progress_path_vote
       (me : Validator) (progress_slot target : SlotT)
       (initial_outputs : list McpOutputT)
@@ -18878,6 +18903,27 @@ Section CadenceConcreteSafety.
     destruct should_buffer; reflexivity.
   Qed.
 
+  Lemma cadence_record_valid_vote_chunks_path_vote
+      (eligible_for_vote : bool) (chunks : list ChunkMessageT)
+      (slot_state : McpSlotStateT) :
+    mss_path_vote
+      (record_valid_vote_chunks
+        valid_chunk_message eligible_for_vote chunks slot_state) =
+    mss_path_vote slot_state.
+  Proof.
+    revert slot_state.
+    induction chunks as [|chunk rest IH]; intro slot_state; simpl.
+    {
+      reflexivity.
+    }
+    destruct (valid_chunk_message chunk).
+    {
+      rewrite IH.
+      apply cadence_record_chunk_path_vote.
+    }
+    apply IH.
+  Qed.
+
   Lemma cadence_honest_net_handler_path_vote_sticky
       (gap : nat) (now : LocalTime) (me src : Validator)
       (msg : McpMessageT)
@@ -19017,18 +19063,30 @@ Section CadenceConcreteSafety.
       case_bool_decide.
       {
         set (slot_state0 := get_slot_state (vote_message_slot vote) st).
+        set
+          (eligible_for_vote :=
+            bool_decide (now <= slot_deadline (vote_message_slot vote))).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
           then slot_state0
-          else record_vote vote slot_state0).
+          else
+            record_vote vote
+              (record_valid_vote_chunks
+                valid_chunk_message eligible_for_vote
+                (vote_message_chunks vote) slot_state0)).
         fold slot_state0 in Hhandler.
+        fold eligible_for_vote in Hhandler.
         fold slot_state in Hhandler.
         assert (Hslot_path :
           mss_path_vote slot_state = mss_path_vote slot_state0).
         {
           unfold slot_state.
-          destruct (vote_seen vote (mss_votes slot_state0));
-            [reflexivity | apply cadence_record_vote_path_vote].
+          destruct (vote_seen vote (mss_votes slot_state0)).
+          {
+            reflexivity.
+          }
+          rewrite cadence_record_vote_path_vote.
+          apply cadence_record_valid_vote_chunks_path_vote.
         }
         destruct
           (cadence_try_fast_metablock
@@ -19039,13 +19097,32 @@ Section CadenceConcreteSafety.
           {
             destruct
               (process_fast_metablock_and_due_mvba
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
                 validators gap decrypt_share recover_proposals
-      cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_commit_vote cadence_valid_mvba_input
+                cadence_validator_sign_commit_entries
+                cadence_valid_fast_metablock cadence_valid_commit_vote
+                cadence_valid_mvba_input
                 cadence_try_fallback_metablock
                 me now (vote_message_slot vote) fast_mb slot_state)
               as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
-            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            change
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me
+                (vote_message_slot vote)
+                (fast_outputs,
+                 put_slot_state (vote_message_slot vote) slot_state' st,
+                 fast_sent) = (outputs, st', sent))
+              in Hhandler.
+            rewrite
+              (cadence_continue_after_chunk_progress_path_vote
+                me (vote_message_slot vote) target fast_outputs
+                (put_slot_state (vote_message_slot vote) slot_state' st)
+                fast_sent Hhandler).
             eapply cadence_put_slot_state_path_vote_sticky.
             {
               exact Hvoted.
@@ -19083,7 +19160,22 @@ Section CadenceConcreteSafety.
                 me now (vote_message_slot vote)
                 (put_slot_state (vote_message_slot vote) slot_state st))
               as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
-            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            change
+              (continue_after_chunk_progress
+                (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+                validators decrypt_share recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate me
+                (vote_message_slot vote)
+                (phase_outputs, phase_state, phase_sent) =
+                (outputs, st', sent))
+              in Hhandler.
+            rewrite
+              (cadence_continue_after_chunk_progress_path_vote
+                me (vote_message_slot vote) target phase_outputs
+                phase_state phase_sent Hhandler).
             eapply (cadence_slot_phase_after_put_path_vote_sticky gap).
             {
               exact Hslot_path.
@@ -19110,7 +19202,21 @@ Section CadenceConcreteSafety.
               me now (vote_message_slot vote)
               (put_slot_state (vote_message_slot vote) slot_state st))
             as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
-          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          change
+            (continue_after_chunk_progress
+              (FastCommitCert := FastCommitCertT) (MvbaCert := MvbaCert)
+              validators decrypt_share recover_proposals
+              cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries cadence_valid_commit_vote
+              cadence_valid_fast_commit_certificate me
+              (vote_message_slot vote)
+              (phase_outputs, phase_state, phase_sent) =
+              (outputs, st', sent))
+            in Hhandler.
+          rewrite
+            (cadence_continue_after_chunk_progress_path_vote
+              me (vote_message_slot vote) target phase_outputs phase_state
+              phase_sent Hhandler).
           eapply (cadence_slot_phase_after_put_path_vote_sticky gap);
             eauto.
         }
@@ -19176,9 +19282,23 @@ Section CadenceConcreteSafety.
                  Validator Root Share Sig FastCommitCertT)).
             fold base in Hhandler.
             fold retained in Hhandler.
+            destruct
+              (process_retained_finalization_certificate
+                (MvbaCert := MvbaCert)
+                validators recover_proposals
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_commit_entries
+                cadence_valid_commit_vote
+                cadence_valid_fast_commit_certificate retained
+                (remember_finalization_certificate retained base))
+              as [[retained_outputs retained_state] retained_sent]
+              eqn:Hprocess.
             inversion Hhandler; subst st' outputs sent; clear Hhandler.
-            rewrite cadence_update_slot_finalized_path_vote.
-            cbn.
+            rewrite
+              (cadence_process_retained_finalization_certificate_path_vote
+                target retained
+                (remember_finalization_certificate retained base) Hprocess).
+            rewrite cadence_remember_finalization_certificate_path_vote.
             subst base.
             eapply cadence_put_slot_state_path_vote_preserved.
             exact Hslot_path.
@@ -19211,8 +19331,9 @@ Section CadenceConcreteSafety.
         destruct (active_participating s st) eqn:Hactive.
         {
           rewrite
-            (cadence_finalize_retained_certificate_path_vote
-              target Hhandler).
+            (cadence_process_retained_finalization_certificate_path_vote
+              target retained
+              (remember_finalization_certificate retained st) Hhandler).
           apply cadence_remember_finalization_certificate_path_vote.
         }
         {
@@ -19297,8 +19418,9 @@ Section CadenceConcreteSafety.
             fold base in Hhandler.
             fold retained in Hhandler.
             rewrite
-              (cadence_finalize_retained_certificate_path_vote
-                target Hhandler).
+              (cadence_process_retained_finalization_certificate_path_vote
+                target retained
+                (remember_finalization_certificate retained base) Hhandler).
             rewrite
               cadence_remember_finalization_certificate_path_vote.
             subst base.
@@ -19333,8 +19455,9 @@ Section CadenceConcreteSafety.
         destruct (active_participating s st) eqn:Hactive.
         {
           rewrite
-            (cadence_finalize_retained_certificate_path_vote
-              target Hhandler).
+            (cadence_process_retained_finalization_certificate_path_vote
+              target retained
+              (remember_finalization_certificate retained st) Hhandler).
           apply cadence_remember_finalization_certificate_path_vote.
         }
         {
@@ -19347,10 +19470,43 @@ Section CadenceConcreteSafety.
       }
     }
     {
+      case_bool_decide.
+      {
+        set (recovery_slot := retained_finalization_slot retained) in *.
+        set
+          (recovered_state :=
+            put_slot_state recovery_slot
+              (record_valid_vote_chunks valid_chunk_message false chunks
+                (get_slot_state recovery_slot st)) st) in *.
+        destruct (active_participating recovery_slot st) eqn:Hactive.
+        {
+          rewrite
+            (cadence_process_retained_finalization_certificate_path_vote
+              target retained
+              (remember_finalization_certificate retained recovered_state)
+              Hhandler).
+          rewrite cadence_remember_finalization_certificate_path_vote.
+          subst recovered_state.
+          apply cadence_put_slot_state_path_vote_preserved.
+          apply cadence_record_valid_vote_chunks_path_vote.
+        }
+        {
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          rewrite cadence_remember_finalization_certificate_path_vote.
+          subst recovered_state.
+          apply cadence_put_slot_state_path_vote_preserved.
+          apply cadence_record_valid_vote_chunks_path_vote.
+        }
+      }
+      {
+        inversion Hhandler; reflexivity.
+      }
+    }
+    {
       inversion Hhandler; reflexivity.
     }
     {
-      contradiction.
+      inversion Hhandler; reflexivity.
     }
   Qed.
 
