@@ -1448,6 +1448,7 @@ Section McpTheoremStatements.
     environment assumption.
   *)
   Definition mcp_mvba_fallback_chunk_causality_for_slot
+      (GST network_delay : nat)
       (tr : list McpEventT) (watched_slot : SlotT) : Prop :=
     forall callback sender mb cert proposer entry votes dst,
       In callback tr ->
@@ -1465,7 +1466,11 @@ Section McpTheoremStatements.
         honest_node (tp_sender source_packet) /\
         tp_dst source_packet = dst /\
         tp_body source_packet = MMsgChunk chunk /\
-        chunk_matches_entry_for_recipient entry dst chunk = true.
+        valid_chunk_message chunk = true /\
+        chunk_matches_entry_for_recipient entry dst chunk = true /\
+        reliable_delivery_deadline
+          GST network_delay (tp_sent_at source_packet) <=
+        te_time callback.
 
   (**
     A fast commit vote is usable for committing [entries] in slot [s] when the

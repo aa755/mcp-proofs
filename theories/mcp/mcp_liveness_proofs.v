@@ -96027,6 +96027,186 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_chunk_handler_contains
+      (now : LocalTime) (me src : Validator) (chunk : ChunkMessageT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    valid_chunk_message chunk = true ->
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock
+      now me src (MMsgChunk chunk) st = (outs, st', sent) ->
+    In chunk
+      (mss_chunks
+         (get_slot_state
+            (chunk_header_slot (chunk_message_header chunk)) st')).
+  Proof.
+    intros Hvalid Hhandler.
+    unfold honest_net_handler in Hhandler.
+    cbn
+      [effective_received_message erm_src erm_message
+       honest_protocol_message_handler]
+      in Hhandler.
+    rewrite Hvalid in Hhandler.
+    set (s := chunk_header_slot (chunk_message_header chunk)) in *.
+    destruct
+      (decidable.bool_decide
+         (chunk_seen chunk (mss_chunks (get_slot_state s st)) = false))
+      eqn:Hnew.
+    {
+      set
+        (recorded :=
+           put_slot_state s
+             (record_chunk
+                (decidable.bool_decide (now <= slot_deadline s))
+                chunk (get_slot_state s st)) st) in *.
+      assert
+        (Hrecorded :
+          In chunk (mss_chunks (get_slot_state s recorded))).
+      {
+        subst recorded.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        apply mcp_liveness_record_chunk_contains.
+      }
+      destruct (active_participating s st).
+      {
+        pose proof
+          (mcp_liveness_continue_preserves_local_chunks
+             me s [] recorded (st':=st') []
+             (sent:=sent) (outputs:=outs)
+             Hhandler)
+          as Hincl.
+        exact (Hincl s chunk Hrecorded).
+      }
+      {
+        inversion Hhandler; subst st' outs sent.
+        exact Hrecorded.
+      }
+    }
+    {
+      inversion Hhandler; subst st' outs sent.
+      apply mcp_liveness_chunk_seen_true_in.
+      destruct (chunk_seen chunk (mss_chunks (get_slot_state s st)))
+        eqn:Hseen.
+      {
+        reflexivity.
+      }
+      exfalso.
+      apply decidable.bool_decide_eq_false_1 in Hnew.
+      apply Hnew.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_delivered_valid_chunk_present_in_later_state
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_later : McpEventT)
+      (chunk : ChunkMessageT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    honest_node node_is_honest (tp_dst p) ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later (tp_dst p) = McpHonestState st_later ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgChunk chunk ->
+    valid_chunk_message chunk = true ->
+    te_time ev_delivery < te_time ev_later ->
+    In chunk
+      (mss_chunks
+         (get_slot_state
+            (chunk_header_slot (chunk_message_header chunk)) st_later)).
+  Proof using Type.
+    intros Hexec Hhonest_dst Htr_later Hprefix_later Hlater_step
+      Hsuffix_later Hstate_later Hin_delivery Hdelivery Hbody Hvalid
+      Hdelivery_before_later.
+    assert (Hin_delivery_prefix : In ev_delivery pre_later).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix; eauto.
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT)
+         net_before_later pre_later ev_delivery
+         Hprefix_later Hin_delivery_prefix)
+      as [pre_delivery [between [net_before_delivery
+        [net_after_delivery [Hpre_later [Hprefix_delivery
+          [Hstep_delivery Hbetween]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) (tp_dst p) =
+          McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) (tp_dst p))
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          ByzantineData node_is_honest byzantine_init (tp_dst p))
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest_dst.
+      rewrite Hhonest_dst.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_delivery) (tr:=pre_delivery)
+         (tp_dst p) (st:=initial_mcp_local_state)
+         Hprefix_delivery Hinit_state)
+      as [receiver_st_before Hstate_before_delivery].
+    destruct
+      (mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+         (net_before:=net_before_delivery)
+         (net_after:=net_after_delivery)
+         (p:=p) (outputs:=outputs) (new_packets:=new_packets)
+         (ev:=ev_delivery) (st_before:=receiver_st_before)
+         Hhonest_dst Hstep_delivery Hstate_before_delivery Hdelivery)
+      as [receiver_st_after [sent [next_id'
+        [Hstate_after_delivery [Hhandler _Htag]]]]].
+    assert
+      (Hcontains_after :
+        In chunk
+          (mss_chunks
+             (get_slot_state
+                (chunk_header_slot (chunk_message_header chunk))
+                receiver_st_after))).
+    {
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_chunk_handler_contains; eauto.
+    }
+    destruct
+      (mcp_liveness_timed_step_star_local_chunks_incl
+         (net:=net_after_delivery) (net':=net_before_later)
+         (tr:=between) (tp_dst p) (st:=receiver_st_after)
+         Hbetween Hstate_after_delivery)
+      as [st_before_later [Hstate_before_later Hincl]].
+    rewrite Hstate_later in Hstate_before_later.
+    inversion Hstate_before_later; subst st_before_later.
+    exact
+      (Hincl
+         (chunk_header_slot (chunk_message_header chunk))
+         chunk
+         Hcontains_after).
+  Qed.
+
   Lemma mcp_liveness_mvba_callback_broadcasts_fallback_commit_vote
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
