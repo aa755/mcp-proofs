@@ -39433,13 +39433,26 @@ Section CadenceConcreteSafety.
   Qed.
 
   (**
+    [cause] occurs no later than [effect] in [tr].  Equality is permitted:
+    an MVBA callback can emit its fallback commit immediately, while deferred
+    recovery emits that commit in a later event.
+  *)
+  Definition cadence_event_at_or_before
+      (tr : list CadenceConcreteEventT)
+      (cause effect : CadenceConcreteEventT) : Prop :=
+    exists pre post,
+      tr = pre ++ effect :: post /\
+      In cause (pre ++ [effect]).
+
+  (**
     Causal release of an honest fallback-path decryption share.
 
-    An honest fallback commit vote can only be emitted by the input handler
-    processing a certified, externally valid MVBA decision for the same slot
-    and exact entry vector.  Its share is the validator's canonical share for
-    that slot.  This result is structural in the executable handlers and has
-    no timing, synchrony, or clock-skew premise.
+    An honest fallback commit vote can only be emitted after processing a
+    certified, externally valid MVBA decision for the same slot and exact
+    entry vector.  The commit may be immediate or deferred until assigned
+    chunks recover the decision.  Its share is the validator's canonical
+    share for that slot.  This result is structural in the executable handlers
+    and has no timing, synchrony, or clock-skew premise.
   *)
   Theorem cadence_initialized_honest_fallback_share_release_causal
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
@@ -39450,9 +39463,10 @@ Section CadenceConcreteSafety.
     In ev tr ->
     In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
     tp_body packet = CMsgChorus (MMsgFallbackCommitVote vote) ->
-    exists now s mb cert,
+    exists decision_ev now s mb cert,
+      cadence_event_at_or_before tr decision_ev ev /\
       @event_input CadenceConcreteTimedParamsT
-        (tp_sender packet) (CInputMvbaDecision now s mb cert) ev /\
+        (tp_sender packet) (CInputMvbaDecision now s mb cert) decision_ev /\
       cadence_valid_mvba_input mb = true /\
       valid_mvba_certificate mb cert = true /\
       metablock_slot mb = s /\
@@ -39474,10 +39488,40 @@ Section CadenceConcreteSafety.
         (net:=net_before) (net':=net_after) (ev:=ev)
         packet (vote:=vote) (st:=st_before)
         Hstep Hstate_before Hpacket Hbody)
-      as [now [s [mb [cert Hfacts]]]].
-    decompose [and] Hfacts; clear Hfacts.
-    exists now, s, mb, cert.
-    repeat split; assumption.
+      as [s [mb [Hslot [Hactive [Hvoter [Hvote_slot
+        [Hvote_entries [Hshare Hsource]]]]]]]].
+    destruct Hsource as
+      [[now [cert [Hinput [Hvalid_input Hvalid_cert]]]] | Hpending].
+    {
+      exists ev, now, s, mb, cert.
+      repeat split; try assumption.
+      exists pre, post.
+      split.
+      {
+        exact Htr.
+      }
+      apply in_or_app.
+      right.
+      simpl.
+      auto.
+    }
+    destruct
+      (cadence_initialized_honest_pending_mvba_decision_source
+        (tr:=pre) (net:=net_before)
+        (v:=tp_sender packet) s (decision:=mb)
+        (st:=st_before) Hprefix Hhonest Hstate_before Hpending)
+      as [decision_ev [now [cert
+        [Hdecision_in [Hinput [Hvalid_input [Hvalid_cert Hdecision_slot]]]]]]].
+    exists decision_ev, now, s, mb, cert.
+    repeat split; try assumption.
+    exists pre, post.
+    split.
+    {
+      exact Htr.
+    }
+    apply in_or_app.
+    left.
+    exact Hdecision_in.
   Qed.
 
   (**
@@ -39586,17 +39630,20 @@ Section CadenceConcreteSafety.
 
   (**
     Handler-derived cause of a fallback-path honest share release.  The same
-    event is an input callback carrying a certified, externally valid MVBA
-    decision for the exact slot and entry vector signed by the commit vote.
+    event or an earlier event is an input callback carrying a certified,
+    externally valid MVBA decision for the exact slot and entry vector signed
+    by the commit vote.  The strict-earlier case accounts for recovery after
+    the decision was buffered.
   *)
   Definition cadence_fallback_share_release_causal
       (tr : list CadenceConcreteEventT) (release : cadence_share_release)
       : Prop :=
     match release with
     | CadenceFallbackShare ev packet vote =>
-        exists now s mb cert,
+        exists decision_ev now s mb cert,
+          cadence_event_at_or_before tr decision_ev ev /\
           @event_input CadenceConcreteTimedParamsT
-            (tp_sender packet) (CInputMvbaDecision now s mb cert) ev /\
+            (tp_sender packet) (CInputMvbaDecision now s mb cert) decision_ev /\
           cadence_valid_mvba_input mb = true /\
           valid_mvba_certificate mb cert = true /\
           metablock_slot mb = s /\
