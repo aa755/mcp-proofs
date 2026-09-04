@@ -9057,6 +9057,8 @@ Section McpInputHandlerProofs.
          (length validators * length validators)).
     apply Nat.add_le_mono_r.
     apply Nat.mul_le_mono_r.
+    eapply Nat.le_trans.
+    { apply filter_length_le. }
     exact (Nat.le_trans _ _ _ Hlength Hevidence).
   Qed.
 

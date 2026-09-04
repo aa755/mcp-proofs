@@ -1790,6 +1790,15 @@ Section McpProtocol.
       (chunks : list ChunkMessage) : list (Validator * McpMessage) :=
     List.flat_map (fun chunk => broadcast (MMsgChunk chunk)) chunks.
 
+  (** Restrict a deferred retransmission to the slot being committed. *)
+  Definition chunks_for_slot
+      (s : SlotT) (chunks : list ChunkMessage) : list ChunkMessage :=
+    List.filter
+      (fun chunk =>
+         bool_decide
+           (chunk_header_slot (chunk_message_header chunk) = s))
+      chunks.
+
   (**
     Complete a pending fallback decision only after the paper's assigned-chunk
     wait has cleared.  The assigned chunks are broadcast before the commit
@@ -1824,7 +1833,7 @@ Section McpProtocol.
                   (sign_commit_entries me s entries)
                   (decrypt_share me s) in
               (clear_pending_mvba_decision slot_state,
-               chunk_broadcasts chunks ++
+               chunk_broadcasts (chunks_for_slot s chunks) ++
                broadcast (MMsgFallbackCommitVote vote))
           end
         else (slot_state, [])
