@@ -2296,6 +2296,7 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         inversion Hhandler; subst; simpl in Hcompleted.
@@ -24571,20 +24572,39 @@ Section McpLivenessProofs.
         [deliver_ev [Hdelivery_in [Hdelivery_kind Hdelivery_time_le]]]]].
     destruct (te_kind deliver_ev) as
       [event_packet outputs new_packets
-      |event_packet outputs new_packets timer_commands
-      |input_dst input_value input_outputs input_packets input_timer_commands
-      |startup_node startup_outputs startup_packets startup_timer_commands
-      |timer_node fired_timer timer_outputs timer_packets timer_commands
-      |dropped_packet
-      |] eqn:Hkind.
+      | event_packet outputs new_packets timer_commands
+      | input_dst input_value input_outputs input_packets input_timer_commands
+      | startup_node startup_outputs startup_packets startup_timer_commands
+      | timer_node fired_timer timer_outputs timer_packets timer_commands
+      | dropped_packet
+      | ] eqn:Hkind.
     2: {
       exfalso.
-      eapply mcp_initialized_no_deliver_timer_event; eauto.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hkind.
+      }
     }
-    all: try contradiction.
-    inversion Hdelivery_kind; subst event_packet.
+    all: try
+      (unfold delivered_in_event in Hdelivery_kind;
+       rewrite Hkind in Hdelivery_kind;
+       simpl in Hdelivery_kind;
+       contradiction).
+    unfold delivered_in_event in Hdelivery_kind.
+    rewrite Hkind in Hdelivery_kind.
+    simpl in Hdelivery_kind.
+    subst event_packet.
     exists delivered_packet, deliver_ev, outputs, new_packets.
-    repeat split; assumption.
+    split; [ exact Hsame | ].
+    split; [ exact Hdelivery_in | ].
+    split; [ exact Hkind | ].
+    exact Hdelivery_time_le.
   Qed.
 
   Lemma mcp_liveness_honest_sent_packet_delivered_by_deadline
@@ -29409,6 +29429,7 @@ Section McpLivenessProofs.
       }
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         inversion Hhandler; subst; clear Hhandler.
@@ -37274,6 +37295,7 @@ Section McpLivenessProofs.
         contradiction.
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st || slot_resolved s st).
       {
         inversion Hhandler; subst; clear Hhandler.
@@ -46731,6 +46753,7 @@ Section McpLivenessProofs.
       }
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         intros Hhandler Hstate.
@@ -54149,6 +54172,7 @@ Section McpLivenessProofs.
   Proof using Type.
     intros Hhandler Hopened_output.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened opened st || slot_resolved opened st)
       eqn:Hguard.
     {
@@ -54490,6 +54514,7 @@ Section McpLivenessProofs.
     intros Hrecover_slot Hhandler Hlog_output Hnext Hfuel Hpv_slot
       Hfound Hcompleted Hnot_skipped Hprefix.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened opened st || slot_resolved opened st)
       eqn:Hguard.
     {
@@ -55455,6 +55480,7 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened opened st || slot_resolved opened st)
         eqn:Hopen_guard.
       {
@@ -56237,6 +56263,7 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; simpl in Hleft; contradiction.
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st)
         eqn:Hguard.
       {
@@ -56258,14 +56285,6 @@ Section McpLivenessProofs.
           eqn:Hvalid.
         {
           subst opened_state.
-          change
-            (ready_finalization_certificate_for
-               validators sign_fallback_entry sign_commit_entries
-               valid_commit_vote valid_fast_commit_certificate
-               opened (open_slot_and_skip_lower opened st)
-               (mls_finalization_certificates (add_open_slot opened st)) =
-             Some retained) in Hretained.
-          rewrite Hretained, Hvalid in Hhandler.
           destruct
             (retained_finalization_recovery_ready
                validators sign_fallback_entry sign_commit_entries
@@ -56291,14 +56310,6 @@ Section McpLivenessProofs.
         }
         {
           subst opened_state.
-          change
-            (ready_finalization_certificate_for
-               validators sign_fallback_entry sign_commit_entries
-               valid_commit_vote valid_fast_commit_certificate
-               opened (open_slot_and_skip_lower opened st)
-               (mls_finalization_certificates (add_open_slot opened st)) =
-             Some retained) in Hretained.
-          rewrite Hretained, Hvalid in Hhandler.
           inversion Hhandler; subst outs st' sent; clear Hhandler.
           simpl in Hleft.
           destruct Hleft as [Hleft | [Hleft | []]];
@@ -56307,14 +56318,6 @@ Section McpLivenessProofs.
       }
       {
         subst opened_state.
-        change
-          (ready_finalization_certificate_for
-             validators sign_fallback_entry sign_commit_entries
-             valid_commit_vote valid_fast_commit_certificate
-             opened (open_slot_and_skip_lower opened st)
-             (mls_finalization_certificates (add_open_slot opened st)) =
-           None) in Hretained.
-        rewrite Hretained in Hhandler.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
         simpl in Hleft.
         destruct Hleft as [Hleft | [Hleft | []]];
@@ -58014,6 +58017,7 @@ Section McpLivenessProofs.
       }
     }
     {
+      unfold honest_open_slot_handler.
       destruct (slot_opened opened st || slot_resolved opened st)
         eqn:Hopen_guard.
       {
@@ -59003,6 +59007,7 @@ Section McpLivenessProofs.
     }
     {
       unfold honest_input_handler in Hhandler.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st)
         eqn:Hopen_guard.
       {
@@ -59313,6 +59318,7 @@ Section McpLivenessProofs.
     {
       pose proof Hhandler as Hhandler_open.
       unfold honest_input_handler in Hhandler.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st)
         eqn:Hopen_guard.
       {
@@ -66244,6 +66250,7 @@ Section McpLivenessProofs.
     intros Hhandler Hinvoked.
     unfold mcp_mvba_invoked_local_source in *.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct inp as [proposal | opened | decision_slot mb cert].
     {
       destruct
@@ -66791,6 +66798,7 @@ Section McpLivenessProofs.
     intros Hhandler Hinvoked.
     unfold mcp_mvba_invoked_local_preserved in *.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct inp as [proposal | opened | decision_slot mb cert].
     {
       destruct
@@ -66942,6 +66950,7 @@ Section McpLivenessProofs.
   Proof.
     intros Hhandler Hin.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct inp as [proposal | opened | decision_slot mb cert].
     {
       destruct
@@ -72775,6 +72784,7 @@ Section McpLivenessProofs.
     }
     {
       unfold honest_input_handler in Hhandler.
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -96640,6 +96650,7 @@ Section McpLivenessProofs.
   Proof.
     intros Hhandler Hpresent.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct inp as [proposal | opened | decision_slot mb cert].
     {
       destruct
@@ -99618,6 +99629,7 @@ Section McpLivenessProofs.
     intros Hrecover_slot Hhandler Hcompleted Hnext Hprefix.
     pose proof Hhandler as Hhandler_open.
     unfold honest_input_handler in Hhandler.
+    unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened opened st || slot_resolved opened st)
       eqn:Hopen_guard.
     {
