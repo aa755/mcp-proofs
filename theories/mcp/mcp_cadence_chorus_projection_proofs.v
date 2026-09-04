@@ -4867,60 +4867,43 @@ Section McpCadenceChorusProjectionProofs.
            (fallback_commit_vote_entries vote)
            (mss_fallback_commit_votes slot_state)) as [cert |].
       + destruct
-          (fallback_commit_certificate_valid validators sign_fallback_entry
+        (fallback_commit_certificate_valid validators sign_fallback_entry
              sign_commit_entries valid_commit_vote watched_slot
              (fallback_commit_vote_entries vote) cert).
         * set
-            (mb :=
-               (mkMetaBlock watched_slot
-                  (List.map
-                     (fun entry =>
-                        (entry_proposer entry, EvidenceFallbackQC entry []))
-                     (fallback_commit_vote_entries vote))
-                  (Some []) : MetaBlockT)).
-          destruct
-            (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-               recover_proposals watched_slot mb
-               (put_slot_state watched_slot slot_state source))
-            as [source_emitted source_state] eqn:Hemit_source.
-          destruct
-            (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-               recover_proposals watched_slot mb
-               (put_slot_state watched_slot slot_state target))
-            as [target_emitted target_state] eqn:Hemit_target.
-          destruct
-            (cadence_emit_commit_projects
-               (cadence_honest_chorus_state_projects_put slot_state Hprojects)
-               Hemit_source Hemit_target) as [Houtputs Hstate].
-          cbn [emit_commit_outputs] in Hemit_source, Hemit_target.
-          inversion Hemit_source; inversion Hemit_target;
-            subst source_emitted source_state target_emitted target_state;
-            clear Hemit_source Hemit_target.
-          inversion Hsource; inversion Htarget;
-            subst source_outputs source' source_sent
-              target_outputs target' target_sent;
-            clear Hsource Htarget.
-          split.
-          {
-            unfold mb in Houtputs.
-            rewrite metablock_entries_fallback_qc_entries in Houtputs.
-            exact Houtputs.
-          }
-          split; [reflexivity |].
-          apply cadence_honest_chorus_state_projects_update.
-          pose proof
-            (@cadence_honest_chorus_state_projects_remember_finalization
-               _ _
+            (retained :=
                (RetainedFallbackCommitCertificate
-                  watched_slot (fallback_commit_vote_entries vote) cert)
-               Hstate)
-            as Hremembered.
-          unfold mb in Hremembered.
-          rewrite metablock_entries_fallback_qc_entries in Hremembered.
-          unfold remember_finalization_certificate in Hremembered.
-          exact Hremembered.
+                  watched_slot (fallback_commit_vote_entries vote) cert :
+                @RetainedFinalizationCertificate
+                  Validator Root Share Sig FastCommitCert)).
+          set
+            (source_before :=
+               remember_finalization_certificate retained
+                 (put_slot_state watched_slot slot_state source)).
+          set
+            (target_before :=
+               remember_finalization_certificate retained
+                 (put_slot_state watched_slot slot_state target)).
+          fold retained source_before in Hsource.
+          fold retained target_before in Htarget.
+          eapply
+            (cadence_process_retained_finalization_certificate_watched_projects
+               retained).
+          {
+            reflexivity.
+          }
+          {
+            unfold source_before, target_before.
+            apply cadence_honest_chorus_state_projects_remember_finalization.
+            apply cadence_honest_chorus_state_projects_put.
+            exact Hprojects.
+          }
+          {
+            exact Hsource.
+          }
+          {
+            exact Htarget.
+          }
         * inversion Hsource; inversion Htarget;
             subst source_outputs source' source_sent
               target_outputs target' target_sent;
@@ -4984,51 +4967,35 @@ Section McpCadenceChorusProjectionProofs.
       destruct (active_participating watched_slot source) eqn:Hactive.
       {
         set
-          (mb :=
-             (mkMetaBlock watched_slot
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries) (Some []) : MetaBlockT)).
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals watched_slot mb source)
-          as [source_emitted source_state] eqn:Hemit_source.
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals watched_slot mb target)
-          as [target_emitted target_state] eqn:Hemit_target.
-        destruct
-          (cadence_emit_commit_projects Hprojects Hemit_source Hemit_target)
-          as [Houtputs Hstate].
-        cbn [emit_commit_outputs] in Hemit_source, Hemit_target.
-        inversion Hemit_source; inversion Hemit_target;
-          subst source_emitted source_state target_emitted target_state;
-          clear Hemit_source Hemit_target.
-        inversion Hsource; inversion Htarget;
-          subst source_outputs source' source_sent
-            target_outputs target' target_sent;
-          clear Hsource Htarget.
-        split.
+          (retained :=
+             (RetainedFallbackCommitCertificate watched_slot entries cert :
+              @RetainedFinalizationCertificate
+                Validator Root Share Sig FastCommitCert)).
+        set
+          (source_before :=
+             remember_finalization_certificate retained source).
+        set
+          (target_before :=
+             remember_finalization_certificate retained target).
+        fold retained source_before in Hsource.
+        fold retained target_before in Htarget.
+        eapply
+          (cadence_process_retained_finalization_certificate_watched_projects
+             retained).
         {
-          unfold mb in Houtputs.
-          rewrite metablock_entries_fallback_qc_entries in Houtputs.
-          exact Houtputs.
+          reflexivity.
         }
-        split; [reflexivity |].
-        apply cadence_honest_chorus_state_projects_update.
-        pose proof
-          (@cadence_honest_chorus_state_projects_remember_finalization
-             _ _
-             (RetainedFallbackCommitCertificate watched_slot entries cert)
-             Hstate)
-          as Hremembered.
-        unfold mb in Hremembered.
-        rewrite metablock_entries_fallback_qc_entries in Hremembered.
-        unfold remember_finalization_certificate in Hremembered.
-        exact Hremembered.
+        {
+          unfold source_before, target_before.
+          apply cadence_honest_chorus_state_projects_remember_finalization.
+          exact Hprojects.
+        }
+        {
+          exact Hsource.
+        }
+        {
+          exact Htarget.
+        }
       }
       {
         inversion Hsource; inversion Htarget;
@@ -5051,6 +5018,103 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_honest_net_recovery_bundle_projects
+      (now : LocalTime) (me src : Validator)
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Share Sig FastCommitCert)
+      (chunks : list ChunkMessageT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    retained_finalization_slot cert = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgRecoveryBundle cert chunks) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgRecoveryBundle cert chunks) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
+    rewrite Hslot in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
+      in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_skipped Hprojects)
+      in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (recovery_bundle_valid
+            validators sign_fallback_entry sign_commit_entries
+            valid_chunk_message valid_commit_vote
+            valid_fast_commit_certificate cert chunks = true /\
+          slot_finalized watched_slot source = false /\
+          slot_skipped watched_slot source = false)).
+    {
+      set
+        (slot_state :=
+           record_valid_vote_chunks
+             valid_chunk_message false chunks
+             (get_slot_state watched_slot source)).
+      set
+        (source_before :=
+           remember_finalization_certificate cert
+             (put_slot_state watched_slot slot_state source)).
+      set
+        (target_before :=
+           remember_finalization_certificate cert
+             (put_slot_state watched_slot slot_state target)).
+      fold slot_state source_before in Hsource.
+      fold slot_state target_before in Htarget.
+      assert
+        (Hbefore_projects :
+          cadence_honest_chorus_state_projects
+            watched_slot source_before target_before).
+      {
+        unfold source_before, target_before.
+        apply cadence_honest_chorus_state_projects_remember_finalization.
+        apply cadence_honest_chorus_state_projects_put.
+        exact Hprojects.
+      }
+      destruct (active_participating watched_slot source).
+      {
+        eapply
+          (cadence_process_retained_finalization_certificate_watched_projects
+             cert); eassumption.
+      }
+      {
+        inversion Hsource; inversion Htarget;
+          subst source_outputs source' source_sent
+            target_outputs target' target_sent;
+          clear Hsource Htarget.
+        split.
+        {
+          unfold cadence_mcp_outputs_project.
+          reflexivity.
+        }
+        split; [reflexivity | exact Hbefore_projects].
+      }
+    }
+    {
+      inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split.
+      {
+        unfold cadence_mcp_outputs_project.
+        reflexivity.
+      }
+      split; [reflexivity | exact Hprojects].
+    }
+  Qed.
+
   Lemma cadence_honest_net_message_projects
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source target source' target' : McpLocalStateT)
@@ -5064,10 +5128,11 @@ Section McpCadenceChorusProjectionProofs.
     cadence_mcp_outputs_project source_outputs target_outputs /\
     source_sent = target_sent /\
     cadence_honest_chorus_state_projects watched_slot source' target'.
-  Proof using Type.
+  Proof using Type SourceTimedParams source_trace.
     destruct msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s entries cert | original_src buffered];
+      | s entries cert | cert chunks | s entries cert
+      | original_src buffered];
       simpl; intros Hslot Hprojects Hsource Htarget.
     - exact
         (cadence_honest_net_chunk_projects
@@ -5112,6 +5177,11 @@ Section McpCadenceChorusProjectionProofs.
            now me src entries cert
            (source:=source) (target:=target)
            Hprojects Hsource Htarget).
+    - exact
+        (cadence_honest_net_recovery_bundle_projects
+           now me src cert chunks
+           (source:=source) (target:=target)
+           Hslot Hprojects Hsource Htarget).
     - unfold run_honest_net in Hsource, Htarget.
       unfold honest_net_handler in Hsource, Htarget.
       cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
@@ -5256,7 +5326,9 @@ Section McpCadenceChorusProjectionProofs.
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_put.
+      exact Hprojects.
     - inversion Hsource; inversion Htarget;
         subst source_outputs source' source_sent
           target_outputs target' target_sent;
