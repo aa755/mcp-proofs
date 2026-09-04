@@ -980,6 +980,7 @@ Section McpCadenceProtocolProofs.
         inversion Hhandler; subst; simpl; lia.
     }
     {
+      unfold honest_open_slot_handler in Hhandler.
       destruct (slot_opened s st || slot_resolved s st).
       {
         inversion Hhandler; subst; simpl; lia.
@@ -990,7 +991,7 @@ Section McpCadenceProtocolProofs.
            valid_commit_vote valid_fast_commit_certificate s
            (open_slot_and_skip_lower s st)
            (mls_finalization_certificates
-              (add_open_slot s st))) as [retained|].
+              (open_slot_and_skip_lower s st))) as [retained|].
       {
         destruct
           (retained_finalization_certificate_valid
