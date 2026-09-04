@@ -2760,6 +2760,16 @@ Section McpLivenessProofs.
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
         {
+          set (s := chunk_header_slot (chunk_message_header chunk)).
+          fold s in Hhandler.
+          destruct (active_participating s st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+                 me s [] st [] slot_no).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            { simpl. tauto. }
+            exact Hcompleted. }
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
       }
@@ -3483,16 +3493,27 @@ Section McpLivenessProofs.
               exact Hcompleted. }
             inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
-        {
-          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
-        }
-      }
-      {
-        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
-      }
-    }
-    {
-      destruct
+	        {
+	          set (s := chunk_header_slot (chunk_message_header chunk)).
+	          fold s in Hhandler.
+	          destruct (active_participating s st) eqn:Hactive;
+	            simpl in Hhandler.
+	          { eapply
+	              (mcp_continue_after_chunk_progress_completed_output_matches_slot
+	                 me s [] st [] slot_no).
+	            { exact Hrecover_slot. }
+	            { unfold continue_after_chunk_progress. exact Hhandler. }
+	            { simpl. tauto. }
+	            exact Hcompleted. }
+	          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+	        }
+	      }
+	      {
+	        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+	      }
+	    }
+	    {
+	      destruct
         (decidable.bool_decide
            (validator_member validators (vote_message_voter vote) = true /\
             valid_vote_message (vote_message_voter vote) vote = true /\
@@ -30140,6 +30161,13 @@ Section McpLivenessProofs.
           exact Hseen.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_vote_seen_any_slot
+                 me msg_slot target_slot [] st [] seen_vote).
+            { exact Hhandler. }
+            exact Hseen. }
           inversion Hhandler; subst; clear Hhandler.
           exact Hseen.
         }
@@ -30734,6 +30762,13 @@ Section McpLivenessProofs.
           exact Hreflected.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_own_vote_reflected_any_slot
+                 (me:=me) msg_slot target_slot [] st []).
+            { exact Hhandler. }
+            exact Hreflected. }
           inversion Hhandler; subst; clear Hhandler.
           exact Hreflected.
         }
@@ -31417,6 +31452,13 @@ Section McpLivenessProofs.
           exact Husable.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_usable_fast_state_any_slot
+                 me msg_slot (target:=target_slot) [] st []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            exact Husable. }
           inversion Hhandler; subst; clear Hhandler.
           exact Husable.
         }
@@ -32202,6 +32244,13 @@ Section McpLivenessProofs.
           exact Hreflected.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_fallback_path
+                 (me:=me) (target_slot:=target_slot) msg_slot [] st []).
+            { exact Hhandler. }
+            exact Hreflected. }
           inversion Hhandler; subst; clear Hhandler.
           exact Hreflected.
         }
@@ -32985,6 +33034,12 @@ Section McpLivenessProofs.
           contradiction.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { pose proof
+              (mcp_liveness_continue_after_chunk_progress_fallback_vote_from_initial
+                 me msg_slot [] st [] dst vote Hhandler Hin) as Hin_initial.
+            contradiction. }
           inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
@@ -33176,16 +33231,16 @@ Section McpLivenessProofs.
             inversion Hhandler; subst; clear Hhandler.
             contradiction.
           }
-        }
-        {
-          inversion Hhandler; subst; clear Hhandler.
-          contradiction.
-        }
+	        }
+	        {
+	          inversion Hhandler; subst; clear Hhandler.
+	          contradiction.
+	        }
       }
-      {
-        inversion Hhandler; subst; clear Hhandler.
-        contradiction.
-      }
+	      {
+	        inversion Hhandler; subst; clear Hhandler.
+	        contradiction.
+	      }
     }
     {
       destruct
@@ -33645,6 +33700,13 @@ Section McpLivenessProofs.
           exact (Hbranch_not Hpath_after).
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s [] st [] Hhandler) in Hpath_after.
+            exfalso.
+            exact (Hnot_fallback Hpath_after). }
           inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
@@ -34371,6 +34433,13 @@ Section McpLivenessProofs.
           exact (Hbranch_not Hpath_after).
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s [] st [] Hhandler) in Hpath_after.
+            exfalso.
+            exact (Hnot_fast Hpath_after). }
           inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
@@ -35069,6 +35138,13 @@ Section McpLivenessProofs.
           exact (Hbranch_not Hpath_after).
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s [] st [] Hhandler) in Hpath_after.
+            exfalso.
+            exact (Hnot_fallback Hpath_after). }
           inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
@@ -35905,6 +35981,13 @@ Section McpLivenessProofs.
           discriminate.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_own_vote_sent_any_slot
+                 me msg_slot s [] st [] Hhandler) in Hvoted_after.
+            rewrite Hnot_voted in Hvoted_after.
+            discriminate. }
           inversion Hhandler; subst; clear Hhandler.
           rewrite Hnot_voted in Hvoted_after.
           discriminate.
@@ -36801,6 +36884,15 @@ Section McpLivenessProofs.
           contradiction.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { assert (Hin_initial : In (dst, (MMsgVote vote : McpMessageT)) []).
+            { eapply
+                (mcp_liveness_continue_after_chunk_progress_vote_from_initial
+                   me msg_slot [] st [] dst vote).
+              { unfold continue_after_chunk_progress. exact Hhandler. }
+              exact Hin. }
+            contradiction. }
           inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
@@ -38942,6 +39034,13 @@ Section McpLivenessProofs.
           exact Hseen.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_fallback_vote_seen
+                 me msg_slot target_slot [] st [] seen_vote).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            exact Hseen. }
           inversion Hhandler; subst; clear Hhandler.
           exact Hseen.
         }
@@ -39562,6 +39661,14 @@ Section McpLivenessProofs.
           exact Hvalid.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          {
+            rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_fallback_votes
+                 me msg_slot target_slot [] st [] Hhandler).
+            exact Hvalid.
+          }
           inversion Hhandler; subst; clear Hhandler.
           exact Hvalid.
         }
@@ -47144,6 +47251,13 @@ Section McpLivenessProofs.
           apply mcp_liveness_record_chunk_preserves_finalized.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_finalized_slots_completed_state
+                 me msg_slot [] (st:=st) []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            exact Hstate. }
           inversion Hhandler; subst; clear Hhandler.
           exact Hstate.
         }
@@ -58176,6 +58290,16 @@ Section McpLivenessProofs.
           exact Hretained.
         }
         {
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_retains_finalized_vector
+                 pv me (chunk_header_slot (chunk_message_header chunk)) [] st []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            exact Hretained. }
           inversion Hhandler; subst outs st' sent; clear Hhandler.
           exact Hretained.
         }
@@ -60999,37 +61123,59 @@ Section McpLivenessProofs.
                   (chunk_header_slot (chunk_message_header chunk)) st)) =
           false));
       simpl in Hhandler.
-    2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
-    destruct
-      (active_participating
-         (chunk_header_slot (chunk_message_header chunk)) st);
-      simpl in Hhandler.
-    2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
-    eapply
-      (mcp_continue_after_chunk_progress_completed_log_contains_from_state
-         me (chunk_header_slot (chunk_message_header chunk)) []
-         (put_slot_state
-            (chunk_header_slot (chunk_message_header chunk))
-            (record_chunk
-               (decidable.bool_decide
-                  (now <=
-                   slot_deadline
-                     (chunk_header_slot (chunk_message_header chunk))))
-               chunk
-               (get_slot_state
-                  (chunk_header_slot (chunk_message_header chunk)) st))
-            st)
-         st [] (slot_no:=slot_no)).
-    { exact Hrecover. }
-    { unfold continue_after_chunk_progress. exact Hhandler. }
-    { simpl; tauto. }
-    { apply put_slot_state_preserves_log. }
-    { reflexivity. }
-    { reflexivity. }
-    { exact Hcompleted. }
-    { exact Hnext. }
-    { exact Hnot_skipped. }
-    { exact Hprefix. }
+    {
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st);
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+      eapply
+        (mcp_continue_after_chunk_progress_completed_log_contains_from_state
+           me (chunk_header_slot (chunk_message_header chunk)) []
+           (put_slot_state
+              (chunk_header_slot (chunk_message_header chunk))
+              (record_chunk
+                 (decidable.bool_decide
+                    (now <=
+                     slot_deadline
+                       (chunk_header_slot (chunk_message_header chunk))))
+                 chunk
+                 (get_slot_state
+                    (chunk_header_slot (chunk_message_header chunk)) st))
+              st)
+           st [] (slot_no:=slot_no)).
+      { exact Hrecover. }
+      { unfold continue_after_chunk_progress. exact Hhandler. }
+      { simpl; tauto. }
+      { apply put_slot_state_preserves_log. }
+      { reflexivity. }
+      { reflexivity. }
+      { exact Hcompleted. }
+      { exact Hnext. }
+      { exact Hnot_skipped. }
+      { exact Hprefix. }
+    }
+    {
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st);
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+      eapply
+        (mcp_continue_after_chunk_progress_completed_log_contains_from_state
+           me (chunk_header_slot (chunk_message_header chunk)) [] st st []
+           (slot_no:=slot_no)).
+      { exact Hrecover. }
+      { unfold continue_after_chunk_progress. exact Hhandler. }
+      { simpl; tauto. }
+      { reflexivity. }
+      { reflexivity. }
+      { reflexivity. }
+      { exact Hcompleted. }
+      { exact Hnext. }
+      { exact Hnot_skipped. }
+      { exact Hprefix. }
+    }
   Qed.
 
   Lemma mcp_honest_net_handler_vote_completed_log_contains
@@ -62282,43 +62428,71 @@ Section McpLivenessProofs.
                   (chunk_header_slot (chunk_message_header chunk)) st)) =
           false));
       simpl in Hhandler.
-    2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
-    destruct
-      (active_participating
-         (chunk_header_slot (chunk_message_header chunk)) st);
-      simpl in Hhandler.
-    2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
-    eapply
-      (mcp_continue_after_chunk_progress_completed_log_contains_retained_vector_from_state
-         me (chunk_header_slot (chunk_message_header chunk)) []
-         (put_slot_state
-            (chunk_header_slot (chunk_message_header chunk))
-            (record_chunk
-               (decidable.bool_decide
-                  (now <=
-                   slot_deadline
-                     (chunk_header_slot (chunk_message_header chunk))))
-               chunk
-               (get_slot_state
-                  (chunk_header_slot (chunk_message_header chunk)) st))
-            st)
-         st [] (completed_slot:=completed_slot)
-         (target_slot:=target_slot) (pv:=pv)).
-    { exact Hrecover. }
-    { unfold continue_after_chunk_progress. exact Hhandler. }
-    { simpl; tauto. }
-    { apply put_slot_state_preserves_log. }
-    { reflexivity. }
-    { reflexivity. }
-    { reflexivity. }
-    { exact Hcompleted. }
-    { exact Htarget_neq. }
-    { exact Hpv_slot. }
-    { exact Hfound. }
-    { exact Hnext. }
-    { exact Hcompleted_target. }
-    { exact Hnot_skipped. }
-    { exact Hprefix. }
+    {
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st);
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+      eapply
+        (mcp_continue_after_chunk_progress_completed_log_contains_retained_vector_from_state
+           me (chunk_header_slot (chunk_message_header chunk)) []
+           (put_slot_state
+              (chunk_header_slot (chunk_message_header chunk))
+              (record_chunk
+                 (decidable.bool_decide
+                    (now <=
+                     slot_deadline
+                       (chunk_header_slot (chunk_message_header chunk))))
+                 chunk
+                 (get_slot_state
+                    (chunk_header_slot (chunk_message_header chunk)) st))
+              st)
+           st [] (completed_slot:=completed_slot)
+           (target_slot:=target_slot) (pv:=pv)).
+      { exact Hrecover. }
+      { unfold continue_after_chunk_progress. exact Hhandler. }
+      { simpl; tauto. }
+      { apply put_slot_state_preserves_log. }
+      { reflexivity. }
+      { reflexivity. }
+      { reflexivity. }
+      { exact Hcompleted. }
+      { exact Htarget_neq. }
+      { exact Hpv_slot. }
+      { exact Hfound. }
+      { exact Hnext. }
+      { exact Hcompleted_target. }
+      { exact Hnot_skipped. }
+      { exact Hprefix. }
+    }
+    {
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st);
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+      eapply
+        (mcp_continue_after_chunk_progress_completed_log_contains_retained_vector_from_state
+           me (chunk_header_slot (chunk_message_header chunk)) [] st st []
+           (completed_slot:=completed_slot)
+           (target_slot:=target_slot) (pv:=pv)).
+      { exact Hrecover. }
+      { unfold continue_after_chunk_progress. exact Hhandler. }
+      { simpl; tauto. }
+      { reflexivity. }
+      { reflexivity. }
+      { reflexivity. }
+      { reflexivity. }
+      { exact Hcompleted. }
+      { exact Htarget_neq. }
+      { exact Hpv_slot. }
+      { exact Hfound. }
+      { exact Hnext. }
+      { exact Hcompleted_target. }
+      { exact Hnot_skipped. }
+      { exact Hprefix. }
+    }
   Qed.
 
   Lemma
@@ -67564,6 +67738,13 @@ Section McpLivenessProofs.
           contradiction.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { pose proof
+              (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+                 me msg_slot [] st [] target mb_output Hhandler Hin) as Hin_initial.
+            simpl in Hin_initial.
+            contradiction. }
           inversion Hhandler; subst; clear Hhandler.
           simpl in Hin.
           contradiction.
@@ -68097,6 +68278,13 @@ Section McpLivenessProofs.
           exact Hbase.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked
+                 me msg_slot target [] st []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            exact Hinvoked. }
           inversion Hhandler; subst; clear Hhandler.
           exact Hinvoked.
         }
@@ -68705,6 +68893,17 @@ Section McpLivenessProofs.
           exact Hbase.
         }
         {
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_invoked_source
+                 me msg_slot [] (target:=target) (initial_outputs:=[])
+                 (st_before:=st) (st:=st)).
+            { exact Hhandler. }
+            unfold mcp_mvba_invoked_local_source.
+            intros Hinvoked.
+            left.
+            exact Hinvoked. }
           inversion Hhandler; subst; clear Hhandler.
           unfold mcp_mvba_invoked_local_source.
           intros Hinvoked.
@@ -73135,60 +73334,83 @@ Section McpLivenessProofs.
                     (chunk_header_slot (chunk_message_header chunk)) st)) =
             false)) eqn:Hnew;
         simpl in Hhandler.
-      2: { inversion Hhandler; subst; contradiction. }
-      destruct
-        (active_participating
-           (chunk_header_slot (chunk_message_header chunk)) st)
-        eqn:Hactive.
-      { simpl in Hhandler.
-        assert
-          (Hprogress_chunks :
-            mcp_local_chunks_valid
-              (put_slot_state
+      {
+        destruct
+          (active_participating
+             (chunk_header_slot (chunk_message_header chunk)) st)
+          eqn:Hactive.
+        { simpl in Hhandler.
+          assert
+            (Hprogress_chunks :
+              mcp_local_chunks_valid
+                (put_slot_state
+                   (chunk_header_slot (chunk_message_header chunk))
+                   (record_chunk
+                      (decidable.bool_decide
+                         (now <= slot_deadline
+                           (chunk_header_slot (chunk_message_header chunk))))
+                      chunk
+                      (get_slot_state
+                         (chunk_header_slot (chunk_message_header chunk)) st))
+                   st)).
+          {
+            eapply mcp_liveness_put_slot_state_preserves_local_chunks_valid.
+            {
+              exact Hchunks_valid.
+            }
+            eapply mcp_liveness_record_chunk_preserves_chunks_valid.
+            {
+              exact Hvalid.
+            }
+            apply Hchunks_valid.
+          }
+          destruct
+            (mcp_liveness_continue_completed_certificate
+               me dst
+               (chunk_header_slot (chunk_message_header chunk)) []
+               (st:=put_slot_state
                  (chunk_header_slot (chunk_message_header chunk))
                  (record_chunk
-                    (decidable.bool_decide
-                       (now <= slot_deadline
-                         (chunk_header_slot (chunk_message_header chunk))))
-                    chunk
-                    (get_slot_state
-                       (chunk_header_slot (chunk_message_header chunk)) st))
-                 st)).
-        {
-          eapply mcp_liveness_put_slot_state_preserves_local_chunks_valid.
-          {
-            exact Hchunks_valid.
-          }
-          eapply mcp_liveness_record_chunk_preserves_chunks_valid.
-          {
-            exact Hvalid.
-          }
-          apply Hchunks_valid.
-        }
+                   (decidable.bool_decide
+                     (now <= slot_deadline
+                       (chunk_header_slot (chunk_message_header chunk))))
+                   chunk
+                   (get_slot_state
+                     (chunk_header_slot (chunk_message_header chunk)) st)) st)
+               (st':=st') []
+               (outputs:=outs) (sent:=sent)
+               slot_no Hhandler Hprogress_chunks
+               (ltac:(simpl; tauto)) Hcompleted Hdst)
+            as [retained [recovery_state
+              [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
+          exists retained, recovery_state.
+          repeat split; try assumption.
+          rewrite Hretained_slot.
+          exact Hactive. }
+        inversion Hhandler; subst; contradiction.
+      }
+      {
         destruct
-          (mcp_liveness_continue_completed_certificate
-             me dst
-             (chunk_header_slot (chunk_message_header chunk)) []
-             (st:=put_slot_state
-               (chunk_header_slot (chunk_message_header chunk))
-               (record_chunk
-                 (decidable.bool_decide
-                   (now <= slot_deadline
-                     (chunk_header_slot (chunk_message_header chunk))))
-                 chunk
-                 (get_slot_state
-                   (chunk_header_slot (chunk_message_header chunk)) st)) st)
-             (st':=st') []
-             (outputs:=outs) (sent:=sent)
-             slot_no Hhandler Hprogress_chunks
-             (ltac:(simpl; tauto)) Hcompleted Hdst)
-          as [retained [recovery_state
-            [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
-        exists retained, recovery_state.
-        repeat split; try assumption.
-        rewrite Hretained_slot.
-        exact Hactive. }
-      inversion Hhandler; subst; contradiction.
+          (active_participating
+             (chunk_header_slot (chunk_message_header chunk)) st)
+          eqn:Hactive.
+        { simpl in Hhandler.
+          destruct
+            (mcp_liveness_continue_completed_certificate
+               me dst
+               (chunk_header_slot (chunk_message_header chunk)) []
+               (st:=st) (st':=st') []
+               (outputs:=outs) (sent:=sent)
+               slot_no Hhandler Hchunks_valid
+               (ltac:(simpl; tauto)) Hcompleted Hdst)
+            as [retained [recovery_state
+              [Hretained_slot [Hcert_valid [Hbundle [Hslot Hsent]]]]]].
+          exists retained, recovery_state.
+          repeat split; try assumption.
+          rewrite Hretained_slot.
+          exact Hactive. }
+        inversion Hhandler; subst; contradiction.
+      }
     }
     {
       destruct
@@ -74933,8 +75155,21 @@ Section McpLivenessProofs.
               (mss_chunks
                  (get_slot_state
                     (chunk_header_slot (chunk_message_header chunk)) st)) =
-            false)).
-      2: { inversion Hhandler; subst; exact Hvalid. }
+            false)) eqn:Hnew.
+      2: {
+        destruct
+          (active_participating
+             (chunk_header_slot (chunk_message_header chunk)) st)
+          eqn:Hactive;
+          simpl in Hhandler.
+        { eapply
+            (mcp_liveness_continue_preserves_local_chunks_valid
+               me (chunk_header_slot (chunk_message_header chunk)) []
+               (st:=st) (st':=st') [] (sent:=sent) (outputs:=outs)).
+          { exact Hhandler. }
+          exact Hvalid. }
+        inversion Hhandler; subst; exact Hvalid.
+      }
       set (s := chunk_header_slot (chunk_message_header chunk)).
       set (slot_state :=
         record_chunk
@@ -77528,8 +77763,20 @@ Section McpLivenessProofs.
               (mss_chunks
                  (get_slot_state
                     (chunk_header_slot (chunk_message_header chunk)) st)) =
-            false)).
-      2: { inversion Hhandler; subst; apply mcp_liveness_local_chunks_incl_refl. }
+            false)) eqn:Hnew.
+      2: {
+        destruct
+          (active_participating
+             (chunk_header_slot (chunk_message_header chunk)) st)
+          eqn:Hactive;
+          simpl in Hhandler.
+        { eapply
+            (mcp_liveness_continue_preserves_local_chunks
+               me (chunk_header_slot (chunk_message_header chunk)) []
+               st (st':=st') [] (sent:=sent) (outputs:=outs)).
+          exact Hhandler. }
+        inversion Hhandler; subst; apply mcp_liveness_local_chunks_incl_refl.
+      }
       set (s := chunk_header_slot (chunk_message_header chunk)).
       set (slot_state :=
         record_chunk
@@ -78593,6 +78840,14 @@ Section McpLivenessProofs.
           }
         }
         {
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive.
+          { intros Hhandler.
+            left.
+            eapply mcp_liveness_continue_preserves_retained_certificates.
+            exact Hhandler. }
           intros Hhandler.
           inversion Hhandler; subst.
           left.
@@ -88856,30 +89111,45 @@ Section McpLivenessProofs.
                   (chunk_header_slot (chunk_message_header chunk)) st)) =
           false));
       simpl in Hhandler.
-    2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
-    destruct
-      (active_participating
-         (chunk_header_slot (chunk_message_header chunk)) st);
-      simpl in Hhandler.
-    2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
-    eapply
-      (@mcp_liveness_continue_after_chunk_progress_completed_slot
-         me (chunk_header_slot (chunk_message_header chunk)) []
-         (put_slot_state
-            (chunk_header_slot (chunk_message_header chunk))
-            (record_chunk
-               (decidable.bool_decide
-                  (now <=
-                   slot_deadline
-                     (chunk_header_slot (chunk_message_header chunk))))
-               chunk
-               (get_slot_state
-                  (chunk_header_slot (chunk_message_header chunk)) st))
-            st)
-         [] outs st' sent slot_no).
-    { unfold continue_after_chunk_progress. exact Hhandler. }
-    { simpl; tauto. }
-    { exact Hcompleted. }
+    {
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st);
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+      eapply
+        (@mcp_liveness_continue_after_chunk_progress_completed_slot
+           me (chunk_header_slot (chunk_message_header chunk)) []
+           (put_slot_state
+              (chunk_header_slot (chunk_message_header chunk))
+              (record_chunk
+                 (decidable.bool_decide
+                    (now <=
+                     slot_deadline
+                       (chunk_header_slot (chunk_message_header chunk))))
+                 chunk
+                 (get_slot_state
+                    (chunk_header_slot (chunk_message_header chunk)) st))
+              st)
+           [] outs st' sent slot_no).
+      { unfold continue_after_chunk_progress. exact Hhandler. }
+      { simpl; tauto. }
+      { exact Hcompleted. }
+    }
+    {
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st);
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+      eapply
+        (@mcp_liveness_continue_after_chunk_progress_completed_slot
+           me (chunk_header_slot (chunk_message_header chunk)) [] st []
+           outs st' sent slot_no).
+      { unfold continue_after_chunk_progress. exact Hhandler. }
+      { simpl; tauto. }
+      { exact Hcompleted. }
+    }
   Qed.
 
   Lemma mcp_liveness_honest_net_handler_recovery_bundle_completed_slot
@@ -89937,6 +90207,19 @@ Section McpLivenessProofs.
           }
         }
         {
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_continue_after_chunk_progress_new_log_contains_output
+                 me (chunk_header_slot (chunk_message_header chunk)) []
+                 st st [] (outs:=outs) (st':=st') (sent:=sent) pv).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            { reflexivity. }
+            { exact Hnew. }
+            { exact Hold. } }
           inversion Hhandler; subst; clear Hhandler; contradiction.
         }
       }
@@ -96168,17 +96451,31 @@ Section McpLivenessProofs.
       }
     }
     {
-      inversion Hhandler; subst st' outs sent.
-      apply mcp_liveness_chunk_seen_true_in.
-      destruct (chunk_seen chunk (mss_chunks (get_slot_state s st)))
-        eqn:Hseen.
+      assert
+        (Hpresent : In chunk (mss_chunks (get_slot_state s st))).
       {
+        apply mcp_liveness_chunk_seen_true_in.
+        destruct (chunk_seen chunk (mss_chunks (get_slot_state s st)))
+          eqn:Hseen.
+        {
+          reflexivity.
+        }
+        exfalso.
+        apply decidable.bool_decide_eq_false_1 in Hnew.
+        apply Hnew.
         reflexivity.
       }
-      exfalso.
-      apply decidable.bool_decide_eq_false_1 in Hnew.
-      apply Hnew.
-      reflexivity.
+      destruct (active_participating s st) eqn:Hactive;
+        simpl in Hhandler.
+      {
+        pose proof
+          (mcp_liveness_continue_preserves_local_chunks
+             me s [] st (st':=st') []
+             (sent:=sent) (outputs:=outs) Hhandler) as Hincl.
+        exact (Hincl s chunk Hpresent).
+      }
+      inversion Hhandler; subst st' outs sent.
+      exact Hpresent.
     }
   Qed.
 
@@ -97629,7 +97926,14 @@ Section McpLivenessProofs.
       destruct
         (decidable.bool_decide
            (chunk_seen chunk (mss_chunks slot_state) = false));
-        [|inversion Hhandler; subst; exact Hpresent].
+        [|
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            [
+              eapply
+                mcp_liveness_continue_after_chunk_preserves_fallback_commit_vote;
+              eauto
+            | inversion Hhandler; subst; exact Hpresent
+            ]].
       set (eligible := decidable.bool_decide (now <= slot_deadline msg_slot)).
       set
         (recorded :=
@@ -99237,6 +99541,206 @@ Section McpLivenessProofs.
     exact Hpresent_later.
   Qed.
 
+  Lemma mcp_liveness_honest_handler_fallback_commit_quorum_retains
+      (now : LocalTime) (me src : Validator)
+      (incoming : FallbackCommitVoteRecordT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    validator_member validators (fallback_commit_vote_voter incoming) = true ->
+    valid_fallback_commit_vote
+      sign_fallback_entry sign_commit_entries
+      valid_commit_vote
+      (fallback_commit_vote_voter incoming) incoming = true ->
+    active_participating (fallback_commit_vote_slot incoming) st = true ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      exists vote,
+        In vote
+          (mss_fallback_commit_votes
+             (record_fallback_commit_vote incoming
+                (get_slot_state (fallback_commit_vote_slot incoming) st))) /\
+        fallback_commit_vote_voter vote = v /\
+        fallback_commit_vote_matches
+          sign_fallback_entry sign_commit_entries valid_commit_vote
+          (fallback_commit_vote_slot incoming)
+          (fallback_commit_vote_entries incoming) vote = true) ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFallbackCommitVote incoming) st = (outs, st', sent) ->
+    exists cert,
+      fallback_commit_certificate_valid
+        validators sign_fallback_entry sign_commit_entries valid_commit_vote
+        (fallback_commit_vote_slot incoming)
+        (fallback_commit_vote_entries incoming) cert = true /\
+      In
+        (RetainedFallbackCommitCertificate
+           (fallback_commit_vote_slot incoming)
+           (fallback_commit_vote_entries incoming) cert)
+        (mls_finalization_certificates st').
+  Proof using Type validators_nodup.
+    intros Hmember Hvalid Hactive Hquorum Havailable Hhandler.
+    set
+      (slot_state :=
+         record_fallback_commit_vote incoming
+           (get_slot_state (fallback_commit_vote_slot incoming) st)) in *.
+    set
+      (st0 :=
+         put_slot_state
+           (fallback_commit_vote_slot incoming) slot_state st) in *.
+    destruct
+      (mcp_liveness_try_fallback_commit_certificate_complete
+         (fallback_commit_vote_slot incoming)
+         (fallback_commit_vote_entries incoming)
+         (mss_fallback_commit_votes
+            (record_fallback_commit_vote incoming
+               (get_slot_state
+                  (fallback_commit_vote_slot incoming) st)))
+         Hquorum Havailable)
+      as [cert [Hcert Hcert_valid]].
+    change
+      (@honest_protocol_message_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ _ _ _ _ _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate
+         valid_fallback_vote valid_mvba_input
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         now me src (MMsgFallbackCommitVote incoming) st =
+       (outs, st', sent)) in Hhandler.
+    unfold honest_protocol_message_handler in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    2: { repeat split; assumption. }
+    rewrite Hcert in Hhandler.
+    rewrite Hcert_valid in Hhandler.
+    exists cert.
+    split.
+    { exact Hcert_valid. }
+    rewrite
+      (mcp_liveness_process_retained_preserves_retained_certificates
+         (RetainedFallbackCommitCertificate
+            (fallback_commit_vote_slot incoming)
+            (fallback_commit_vote_entries incoming) cert)
+         (remember_finalization_certificate
+            (RetainedFallbackCommitCertificate
+               (fallback_commit_vote_slot incoming)
+               (fallback_commit_vote_entries incoming) cert)
+            st0)
+         Hhandler).
+    simpl.
+    left.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_continue_with_ready_retained_certificate_completes
+      (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (retained : RetainedFinalizationCertificate) :
+    active_participating s st = true ->
+    In retained (mls_finalization_certificates st) ->
+    retained_finalization_slot retained = s ->
+    retained_finalization_recovery_ready
+      validators sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate retained st = true ->
+    continue_after_chunk_progress
+      validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me s ([], st, []) = (outs, st', sent) ->
+    In (MOutputCompleted (slot_number s)) outs.
+  Proof using Type validators_nodup.
+    intros Hactive Hin Hslot Hready Hhandler.
+    unfold continue_after_chunk_progress in Hhandler.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s st))
+      as [slot_state fallback_sent] eqn:Hpending.
+    set (pending_st := put_slot_state s slot_state st) in *.
+    assert
+      (Hin_pending :
+        In retained (mls_finalization_certificates pending_st)).
+    { subst pending_st; simpl; exact Hin. }
+    assert
+      (Hready_pending :
+        retained_finalization_recovery_ready
+          validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote valid_fast_commit_certificate
+          retained pending_st = true).
+    {
+      eapply mcp_liveness_retained_recovery_ready_monotone.
+      2: { exact Hready. }
+      subst pending_st.
+      eapply mcp_liveness_put_slot_state_preserves_local_chunks.
+      rewrite
+        (mcp_liveness_try_emit_pending_preserves_chunks
+           me s (get_slot_state s st) Hpending).
+      apply List.incl_refl.
+    }
+    assert (Hnot_finalized : slot_finalized s pending_st = false).
+    {
+      unfold active_participating in Hactive.
+      apply Bool.andb_true_iff in Hactive as [Hactive Hnot_skipped].
+      apply Bool.andb_true_iff in Hactive as [Hopened Hnot_finalized].
+      apply Bool.negb_true_iff in Hnot_finalized.
+      subst pending_st.
+      unfold slot_finalized.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      rewrite
+        (mcp_liveness_try_emit_pending_fallback_commit_preserves_finalized
+           me s (get_slot_state s st) Hpending).
+      exact Hnot_finalized.
+    }
+    assert (Hnot_skipped : slot_skipped s pending_st = false).
+    {
+      unfold active_participating in Hactive.
+      apply Bool.andb_true_iff in Hactive as [_ Hnot_skipped].
+      apply Bool.negb_true_iff in Hnot_skipped.
+      subst pending_st.
+      unfold slot_skipped.
+      simpl.
+      exact Hnot_skipped.
+    }
+    destruct
+      (mcp_liveness_ready_finalization_certificate_for_some_from_in
+         pending_st (mls_finalization_certificates pending_st)
+         retained Hin_pending Hslot Hready_pending)
+      as [selected Hselected].
+    pose proof
+      (ready_finalization_certificate_for_spec
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         s pending_st (mls_finalization_certificates pending_st)
+         Hselected) as [Hselected_slot Hselected_ready].
+    unfold retry_retained_finalization in Hhandler.
+    rewrite Hnot_finalized, Hnot_skipped, Hselected, Hselected_ready in Hhandler.
+    destruct
+      (finalize_retained_certificate
+         validators recover_proposals selected pending_st)
+      as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+    inversion Hhandler; subst outs st' sent; clear Hhandler.
+    pose proof
+      (mcp_liveness_finalize_retained_certificate_outputs_completed Hfinalize)
+      as Hcompleted.
+    rewrite Hselected_slot in Hcompleted.
+    exact Hcompleted.
+  Qed.
+
   Lemma mcp_liveness_honest_handler_fallback_commit_quorum_completes
       (now : LocalTime) (me src : Validator)
       (incoming : FallbackCommitVoteRecordT)
@@ -99407,6 +99911,129 @@ Section McpLivenessProofs.
     reflexivity.
   Qed.
 
+  Definition mcp_liveness_recovery_chunk_delivery
+      (tr : list McpEventT) (not_before deadline : GlobalTime)
+      (receiver : Validator) (entry : EntryT) (recipient : Validator)
+      (ev : McpEventT) : Prop :=
+    exists p outputs new_packets chunk,
+      In ev tr /\
+      te_kind ev =
+        @TimedEventDeliver McpTimedParamsT p outputs new_packets /\
+      tp_dst p = receiver /\
+      tp_body p = MMsgChunk chunk /\
+      valid_chunk_message chunk = true /\
+      chunk_matches_entry_for_recipient entry recipient chunk = true /\
+      not_before < te_time ev /\
+      te_time ev <= deadline.
+
+  Definition mcp_liveness_recovery_chunk_delivery_witnesses
+      (tr : list McpEventT) (not_before deadline : GlobalTime)
+      (receiver : Validator) (mb : MetaBlockT) : Prop :=
+    exists events,
+      (forall proposer evidence,
+        In (proposer, evidence) (metablock_evidence mb) ->
+        match entry_root (evidence_entry evidence) with
+        | None => True
+        | Some _ =>
+            entry_slot (evidence_entry evidence) = metablock_slot mb /\
+            exists recipients,
+              List.NoDup recipients /\
+              mcp_fallback_qc_size validators <= length recipients /\
+              forall recipient,
+                In recipient recipients ->
+                In recipient validators /\
+                exists ev,
+                  In ev events /\
+                  mcp_liveness_recovery_chunk_delivery
+                    tr not_before deadline receiver (evidence_entry evidence)
+                    recipient ev
+        end) /\
+      (forall ev,
+        In ev events ->
+        exists proposer evidence recipient,
+          In (proposer, evidence) (metablock_evidence mb) /\
+          mcp_liveness_recovery_chunk_delivery
+            tr not_before deadline receiver (evidence_entry evidence)
+            recipient ev).
+
+  Lemma mcp_liveness_entry_chunk_quorum_from_recipients
+      (entry : EntryT) (chunks : list ChunkMessageT)
+      (recipients : list Validator) :
+    List.NoDup recipients ->
+    mcp_fallback_qc_size validators <= length recipients ->
+    (forall recipient,
+      In recipient recipients ->
+      In recipient validators /\
+      exists chunk,
+        In chunk chunks /\
+        chunk_matches_entry_for_recipient entry recipient chunk = true) ->
+    entry_chunk_quorum_reached validators entry chunks = true.
+  Proof using Type validators_nodup.
+    intros Hnodup Hquorum Hchunks.
+    unfold entry_chunk_quorum_reached.
+    destruct (entry_root entry) as [root |].
+    2: { reflexivity. }
+    apply decidable.bool_decide_eq_true_2.
+    eapply Nat.le_trans.
+    {
+      exact Hquorum.
+    }
+    apply List.NoDup_incl_length.
+    {
+      exact Hnodup.
+    }
+    intros recipient Hrecipient.
+    destruct (Hchunks recipient Hrecipient) as [Hmember [chunk [Hin Hmatch]]].
+    apply List.filter_In.
+    split.
+    {
+      exact Hmember.
+    }
+    apply List.existsb_exists.
+    exists chunk.
+    split; assumption.
+  Qed.
+
+  Lemma mcp_liveness_entries_chunk_quorums_from_recipients
+      (mb : MetaBlockT) (chunks : list ChunkMessageT) :
+    (forall proposer evidence,
+      In (proposer, evidence) (metablock_evidence mb) ->
+      match entry_root (evidence_entry evidence) with
+      | None => True
+      | Some _ =>
+          exists recipients,
+            List.NoDup recipients /\
+            mcp_fallback_qc_size validators <= length recipients /\
+            forall recipient,
+              In recipient recipients ->
+              In recipient validators /\
+              exists chunk,
+                In chunk chunks /\
+                chunk_matches_entry_for_recipient
+                  (evidence_entry evidence) recipient chunk = true
+      end) ->
+    entries_chunk_quorums_reached
+      validators (metablock_entries mb) chunks = true.
+  Proof using Type validators_nodup.
+    intros Hwitness.
+    unfold entries_chunk_quorums_reached, metablock_entries.
+    apply List.forallb_forall.
+    intros entry Hentry.
+    apply List.in_map_iff in Hentry.
+    destruct Hentry as [[proposer evidence] [Hentry Hevidence]].
+    simpl in Hentry.
+    subst entry.
+    specialize (Hwitness proposer evidence Hevidence).
+    destruct (entry_root (evidence_entry evidence)) as [root |] eqn:Hroot.
+    2: {
+      unfold entry_chunk_quorum_reached.
+      rewrite Hroot.
+      reflexivity.
+    }
+    destruct Hwitness as [recipients [Hnodup [Hquorum Hchunks]]].
+    eapply mcp_liveness_entry_chunk_quorum_from_recipients; eauto.
+  Qed.
+
   Lemma mcp_liveness_common_decision_completes_receiver
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -99424,6 +100051,12 @@ Section McpLivenessProofs.
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
     In receiver validators ->
+    mcp_liveness_recovery_chunk_delivery_witnesses
+      tr
+      (slot_start network_delta s + conductor_open_lag)
+      (mcp_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency s)
+      receiver mb ->
     mcp_mvba_common_decision_between
       tr
       (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
@@ -99440,7 +100073,7 @@ Section McpLivenessProofs.
     validators_nodup.
     intros Hexec Henv Hcausal Hchunk_causality Hin Helig
       Hreceiver_honest Hreceiver_in
-      Hcommon.
+      Hrecovery_chunks Hcommon.
     set
       (deadline :=
          mcp_liveness_observation_deadline
@@ -99452,13 +100085,15 @@ Section McpLivenessProofs.
     {
       exact Hcompleted.
     }
+    destruct Hrecovery_chunks as
+      [chunk_events [Hchunk_witness Hchunk_source]].
     destruct
       (mcp_liveness_common_decision_delivery_witnesses
          (s:=s) (receiver:=receiver) (mb:=mb)
          Hexec Henv Hcausal Hchunk_causality Hin Helig
          Hreceiver_honest Hreceiver_in
          Hnot_completed Hcommon)
-      as [events [Hwitness [Hsource Htime]]].
+      as [vote_events [Hvote_witness [Hvote_source Hvote_time]]].
     assert
       (Hreceiver_filter :
         In receiver (List.filter node_is_honest validators)).
@@ -99472,17 +100107,809 @@ Section McpLivenessProofs.
         exact Hreceiver_honest.
       }
     }
-    destruct (Hwitness receiver Hreceiver_filter)
+    destruct (Hvote_witness receiver Hreceiver_filter)
       as [receiver_ev [Hreceiver_ev_in _Hreceiver_delivery]].
+    set (events := vote_events ++ chunk_events).
     assert (Hevents_nonempty : events <> []).
     {
       intros Heq.
-      subst events.
+      assert (Hin_all : In receiver_ev events).
+      {
+        subst events.
+        apply List.in_or_app.
+        left.
+        exact Hreceiver_ev_in.
+      }
+      rewrite Heq in Hin_all.
       contradiction.
     }
     destruct (mcp_liveness_event_list_latest Hevents_nonempty)
       as [latest [Hlatest_in_events Hlatest_max]].
-    destruct (Hsource latest Hlatest_in_events)
+    assert
+      (Hlatest_parts : In latest vote_events \/ In latest chunk_events).
+    {
+      subst events.
+      apply List.in_app_iff in Hlatest_in_events.
+      exact Hlatest_in_events.
+    }
+    destruct Hlatest_parts as
+      [Hlatest_vote_event | Hlatest_chunk_event].
+    2: {
+      destruct (Hchunk_source latest Hlatest_chunk_event)
+        as [chunk_proposer [chunk_evidence [chunk_recipient
+          [Hlatest_evidence Hlatest_chunk_delivery]]]].
+      destruct Hlatest_chunk_delivery as
+        [p [outputs [new_packets [chunk Hlatest_chunk_delivery]]]].
+      destruct Hlatest_chunk_delivery as
+        [Hlatest_in [Hlatest_kind [Hpacket_dst [Hpacket_body
+          [Hchunk_valid [Hchunk_matches
+            [Hchunk_lower Hlatest_time]]]]]]].
+      assert
+        (Hpacket_dst_honest : honest_node node_is_honest (tp_dst p)).
+      { rewrite Hpacket_dst; exact Hreceiver_honest. }
+      destruct
+        (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+           (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+           (new_packets:=new_packets) latest
+           Hexec Hpacket_dst_honest Hlatest_in Hlatest_kind)
+        as [pre [post [net_before [net_after [st_before [st_after
+          [sent [next_id [next_id' Hsplit]]]]]]]]].
+      destruct Hsplit as
+        [Htr [Hprefix [Hstep [Hsuffix
+          [Hstate_before [Hstate_after [Hhandler _Htag]]]]]]].
+      destruct
+        (mcp_liveness_conductor_opens_watched_slots
+           Henv (s:=s) (v:=receiver) Hin Helig Hreceiver_honest)
+        as [ev_open [Hopen_in [_Hopen_input [Hopened Hopen_upper]]]].
+      assert (Hopen_before_latest : te_time ev_open < te_time latest) by lia.
+      assert
+        (Hnot_skipped :
+          ~ mcp_slot_skipped_by_time
+              tr deadline receiver (slot_number s)).
+      {
+        eapply mcp_liveness_watched_slot_not_skipped_after_open; eauto.
+      }
+      assert
+        (Hactive : active_participating s st_before = true).
+      {
+        rewrite Hpacket_dst in Hstate_before.
+        destruct
+          (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+             (tr:=tr) (pre_later:=pre) (post_later:=post)
+             (ev_later:=latest) (net_before_later:=net_before)
+             (net_after_later:=net_after) (net_final:=net)
+             (v:=receiver) (st_later:=st_before) (bound:=deadline)
+             ev_open s Hreceiver_honest Hopen_in Hopened Htr Hprefix Hstep
+             Hsuffix Hstate_before Hopen_before_latest
+             (fun opened Hopened_by_time =>
+                mcp_liveness_conductor_honest_openings_scheduled
+                  Henv Hreceiver_honest Hopened_by_time)
+             Hlatest_time Hnot_completed Hnot_skipped)
+          as [_Hcompleted_false [_Hfinalized_false
+            [_Hskipped_false Hactive]]].
+        exact Hactive.
+      }
+      assert (Hvote_events_nonempty : vote_events <> []).
+      {
+        intros Heq.
+        rewrite Heq in Hreceiver_ev_in.
+        contradiction.
+      }
+      destruct (mcp_liveness_event_list_latest Hvote_events_nonempty)
+        as [latest_vote [Hlatest_vote_in Hlatest_vote_max]].
+      destruct (Hvote_source latest_vote Hlatest_vote_in)
+        as [latest_sender [Hlatest_sender_filter Hlatest_vote_delivery]].
+      destruct Hlatest_vote_delivery as
+        [vote_packet [vote_outputs [vote_new_packets Hlatest_vote_delivery]]].
+      destruct Hlatest_vote_delivery as
+        [Hlatest_vote_trace [Hlatest_vote_kind
+          [Hvote_packet_sender [Hvote_packet_src
+            [Hvote_packet_dst [Hvote_packet_body Hvote_packet_sent_lower]]]]]].
+      assert (Hlatest_vote_before : te_time latest_vote < te_time latest).
+      {
+        destruct
+          (mcp_liveness_event_before_or_at_split
+             (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=latest)
+             (net_before_middle:=net_before) (net_after_middle:=net_after)
+             (net_final:=net) latest_vote Htr Hprefix Hstep Hsuffix
+             Hlatest_vote_trace
+             (Hlatest_max latest_vote
+                (List.in_or_app _ _ _ (or_introl Hlatest_vote_in))))
+          as [Heq | Hbefore].
+        {
+          subst latest_vote.
+          rewrite Hlatest_kind in Hlatest_vote_kind.
+          inversion Hlatest_vote_kind; subst vote_packet.
+          rewrite Hpacket_body in Hvote_packet_body.
+          discriminate.
+        }
+        exact Hbefore.
+      }
+      assert (Hlatest_vote_in_pre : In latest_vote pre).
+      {
+        eapply mcp_liveness_event_strictly_before_split_in_prefix; eauto.
+      }
+      destruct
+        (@timed_step_star_event_step
+           McpTimedParamsT (@timed_init_network McpTimedParamsT)
+           net_before pre latest_vote Hprefix Hlatest_vote_in_pre)
+        as [pre_vote [between [net_before_vote [net_after_vote
+          [Hpre [Hprefix_vote [Hstep_vote Hbetween]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network McpTimedParamsT) receiver =
+            McpHonestState initial_mcp_local_state).
+      {
+        replace (tn_state (@timed_init_network McpTimedParamsT) receiver)
+          with (@initial_node_state
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+            ByzantineData node_is_honest byzantine_init receiver)
+          by reflexivity.
+        unfold initial_node_state, honest_node in *.
+        rewrite Hreceiver_honest.
+        reflexivity.
+      }
+      destruct
+        (mcp_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_before_vote) (tr:=pre_vote)
+           receiver (st:=initial_mcp_local_state)
+           Hprefix_vote Hinit_state)
+        as [vote_st_before Hvote_state_before].
+      assert
+        (Hvote_packet_dst_honest :
+          honest_node node_is_honest (tp_dst vote_packet)).
+      { rewrite Hvote_packet_dst; exact Hreceiver_honest. }
+      assert
+        (Hvote_state_before_dst :
+          tn_state net_before_vote (tp_dst vote_packet) =
+            McpHonestState vote_st_before).
+      { rewrite Hvote_packet_dst; exact Hvote_state_before. }
+      destruct
+        (mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+           (net_before:=net_before_vote) (net_after:=net_after_vote)
+           (p:=vote_packet) (outputs:=vote_outputs)
+           (new_packets:=vote_new_packets) (ev:=latest_vote)
+           (st_before:=vote_st_before)
+           Hvote_packet_dst_honest Hstep_vote Hvote_state_before_dst
+           Hlatest_vote_kind)
+        as [vote_st_after [vote_sent [vote_next_id'
+          [Hvote_state_after [Hvote_handler _Hvote_tag]]]]].
+      assert
+        (Htr_vote :
+          tr = pre_vote ++ latest_vote :: between ++ latest :: post).
+      {
+        rewrite Htr, Hpre.
+        rewrite <- app_assoc.
+        reflexivity.
+      }
+      assert
+        (Hsuffix_vote :
+          @timed_step_star McpTimedParamsT net_after_vote net
+            (between ++ latest :: post)).
+      {
+        eapply mcp_timed_step_star_app.
+        { exact Hbetween. }
+        econstructor; eauto.
+      }
+      assert (Hopen_before_vote : te_time ev_open < te_time latest_vote).
+      {
+        assert (Hsent_before_delivery :
+          tp_sent_at vote_packet < te_time latest_vote).
+        {
+          eapply mcp_liveness_delivery_event_after_packet_sent.
+          { exact Hexec. }
+          { exact Hlatest_vote_trace. }
+          { exact Hlatest_vote_kind. }
+        }
+        unfold mcp_liveness_mvba_proposal_cutoff in Hvote_packet_sent_lower.
+        lia.
+      }
+      assert (Hlatest_vote_time : te_time latest_vote <= deadline).
+      {
+        subst deadline.
+        exact (Hvote_time latest_vote Hlatest_vote_in).
+      }
+      assert
+        (Hactive_vote : active_participating s vote_st_before = true).
+      {
+        rewrite Hvote_packet_dst in Hvote_state_before_dst.
+        destruct
+          (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+             (tr:=tr) (pre_later:=pre_vote)
+             (post_later:=between ++ latest :: post)
+             (ev_later:=latest_vote) (net_before_later:=net_before_vote)
+             (net_after_later:=net_after_vote) (net_final:=net)
+             (v:=receiver) (st_later:=vote_st_before) (bound:=deadline)
+             ev_open s Hreceiver_honest Hopen_in Hopened Htr_vote
+             Hprefix_vote Hstep_vote Hsuffix_vote Hvote_state_before_dst
+             Hopen_before_vote
+             (fun opened Hopened_by_time =>
+                mcp_liveness_conductor_honest_openings_scheduled
+                  Henv Hreceiver_honest Hopened_by_time)
+             Hlatest_vote_time Hnot_completed Hnot_skipped)
+          as [_Hcompleted_false [_Hfinalized_false
+            [_Hskipped_false Hactive_vote]]].
+        exact Hactive_vote.
+      }
+      assert
+        (Hlatest_sender_in : In latest_sender validators).
+      {
+        apply List.filter_In in Hlatest_sender_filter as [Hmember _].
+        exact Hmember.
+      }
+      assert
+        (Hlatest_sender_honest :
+          honest_node node_is_honest latest_sender).
+      {
+        apply List.filter_In in Hlatest_sender_filter as [_ Hhonest].
+        exact Hhonest.
+      }
+      set (entries := metablock_entries mb).
+      set
+        (incoming :=
+           mcp_liveness_fallback_commit_vote_for
+             s entries latest_sender).
+      assert
+        (Havailable_vote :
+          forall v,
+            In v validators ->
+            node_is_honest v = true ->
+            exists vote,
+              In vote
+                (mss_fallback_commit_votes
+                   (record_fallback_commit_vote incoming
+                      (get_slot_state s vote_st_before))) /\
+              fallback_commit_vote_voter vote = v /\
+              fallback_commit_vote_matches
+                sign_fallback_entry sign_commit_entries valid_commit_vote
+                s entries vote = true).
+      {
+        intros v Hv_in Hv_honest.
+        assert (Hv_filter : In v (List.filter node_is_honest validators)).
+        { apply List.filter_In; split; assumption. }
+        destruct (Hvote_witness v Hv_filter)
+          as [ev [Hev_in_events Hev_delivery]].
+        destruct Hev_delivery as
+          [p_v [outputs_v [new_packets_v Hev_delivery]]].
+        destruct Hev_delivery as
+          [Hev_in [Hev_kind [Hsender_v [Hsrc_v
+            [Hdst_v [Hbody_v Hsent_lower_v]]]]]].
+        destruct
+          (mcp_liveness_event_before_or_at_split
+             (tr:=tr) (pre:=pre_vote)
+             (post:=between ++ latest :: post) (ev_middle:=latest_vote)
+             (net_before_middle:=net_before_vote)
+             (net_after_middle:=net_after_vote) (net_final:=net)
+             ev Htr_vote Hprefix_vote Hstep_vote Hsuffix_vote Hev_in
+             (Hlatest_vote_max ev Hev_in_events))
+          as [Heq | Hev_before].
+        {
+          subst ev.
+          rewrite Hlatest_vote_kind in Hev_kind.
+          inversion Hev_kind; subst p_v.
+          assert (Hv_latest : v = latest_sender) by congruence.
+          subst v.
+          exists
+            (mcp_liveness_fallback_commit_vote_for s entries latest_sender).
+          split.
+          {
+            subst incoming.
+            apply mcp_liveness_record_fallback_commit_vote_contains_incoming.
+          }
+          split.
+          { simpl; symmetry; exact Hv_latest. }
+          apply mcp_liveness_fallback_commit_vote_for_matches.
+          exact
+            (mcp_liveness_honest_commit_votes_verify
+               Henv (v:=latest_sender) s entries Hlatest_sender_honest).
+        }
+        {
+          assert
+            (Hmember_v : validator_member validators v = true).
+          { apply validator_member_true_iff; exact Hv_in. }
+          assert
+            (Hvalid_v :
+              valid_fallback_commit_vote
+                sign_fallback_entry sign_commit_entries valid_commit_vote v
+                (mcp_liveness_fallback_commit_vote_for s entries v) = true).
+          {
+            apply mcp_liveness_fallback_commit_vote_for_valid.
+            exact
+              (mcp_liveness_honest_commit_votes_verify
+                 Henv (v:=v) s entries Hv_honest).
+          }
+          assert (Hopen_before_v : te_time ev_open < te_time ev).
+          {
+            assert (Hsent_before_delivery : tp_sent_at p_v < te_time ev).
+            {
+              eapply mcp_liveness_delivery_event_after_packet_sent.
+              { exact Hexec. }
+              { exact Hev_in. }
+              { exact Hev_kind. }
+            }
+            unfold mcp_liveness_mvba_proposal_cutoff in Hsent_lower_v.
+            lia.
+          }
+          assert
+            (Hpresent_v :
+              mcp_liveness_fallback_commit_vote_present
+                s (mcp_liveness_fallback_commit_vote_for s entries v)
+                vote_st_before).
+          {
+            eapply
+              (mcp_liveness_delivered_fallback_commit_vote_present_in_later_state
+                 (tr:=tr) (net:=net) (p:=p_v) (outputs:=outputs_v)
+                 (new_packets:=new_packets_v) ev ev_open
+                 (ev_later:=latest_vote)
+                 (vote:=mcp_liveness_fallback_commit_vote_for s entries v)
+                 (bound:=deadline) (pre_later:=pre_vote)
+                 (post_later:=between ++ latest :: post)
+                 (net_before_later:=net_before_vote)
+                 (net_after_later:=net_after_vote)
+                 (st_later:=vote_st_before)); eauto.
+            { rewrite Hdst_v; exact Hreceiver_honest. }
+            { rewrite Hdst_v; exact Hvote_state_before. }
+            { simpl; rewrite Hdst_v; exact Hopened. }
+            {
+              intros opened Hopened_by_time.
+              rewrite Hdst_v in Hopened_by_time.
+              exact
+                (mcp_liveness_conductor_honest_openings_scheduled
+                   Henv Hreceiver_honest Hopened_by_time).
+            }
+            { simpl; rewrite Hdst_v; exact Hnot_completed. }
+            { simpl; rewrite Hdst_v; exact Hnot_skipped. }
+          }
+          exists (mcp_liveness_fallback_commit_vote_for s entries v).
+          split.
+          {
+            apply mcp_liveness_record_fallback_commit_vote_contains_old.
+            exact Hpresent_v.
+          }
+          split; [ reflexivity | ].
+          apply mcp_liveness_fallback_commit_vote_for_matches.
+          exact
+            (mcp_liveness_honest_commit_votes_verify
+               Henv (v:=v) s entries Hv_honest).
+        }
+      }
+      assert
+        (Hmember_incoming :
+          validator_member validators
+            (fallback_commit_vote_voter incoming) = true).
+      {
+        subst incoming; simpl.
+        apply validator_member_true_iff.
+        exact Hlatest_sender_in.
+      }
+      assert
+        (Hvalid_incoming :
+          valid_fallback_commit_vote
+            sign_fallback_entry sign_commit_entries valid_commit_vote
+            (fallback_commit_vote_voter incoming) incoming = true).
+      {
+        subst incoming; simpl.
+        apply mcp_liveness_fallback_commit_vote_for_valid.
+        exact
+          (mcp_liveness_honest_commit_votes_verify
+             Henv (v:=latest_sender) s (metablock_entries mb)
+             Hlatest_sender_honest).
+      }
+      rewrite Hvote_packet_dst, Hvote_packet_src, Hvote_packet_body
+        in Hvote_handler.
+      assert
+        (Hretained_after_vote :
+          exists cert,
+            fallback_commit_certificate_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote s entries cert = true /\
+            In (RetainedFallbackCommitCertificate s entries cert)
+              (mls_finalization_certificates vote_st_after)).
+      {
+        eapply
+          (mcp_liveness_honest_handler_fallback_commit_quorum_retains
+             (local_clock receiver (te_time latest_vote)) receiver
+             latest_sender incoming vote_st_before
+             (st':=vote_st_after) (outs:=vote_outputs)
+             (sent:=vote_sent)); eauto.
+        exact (mcp_liveness_honest_quorum Henv).
+      }
+      destruct Hretained_after_vote as
+        [cert [Hcert_valid Hcert_after_vote]].
+      destruct
+        (mcp_liveness_timed_step_star_retained_certificates_incl_valid
+           (net:=net_after_vote) (net':=net_before) (tr:=between)
+           receiver (st:=vote_st_after)
+           Hbetween)
+        as [current_st [Hcurrent_state [Hcert_incl _Hvalid_preserved]]].
+      { rewrite Hvote_packet_dst in Hvote_state_after; exact Hvote_state_after. }
+      assert (Hcurrent_st_eq : current_st = st_before).
+      {
+        rewrite Hpacket_dst in Hstate_before.
+        rewrite Hstate_before in Hcurrent_state.
+        inversion Hcurrent_state.
+        reflexivity.
+      }
+      subst current_st.
+      assert
+        (Hcert_before :
+          In (RetainedFallbackCommitCertificate s entries cert)
+            (mls_finalization_certificates st_before)).
+      { exact (Hcert_incl _ Hcert_after_vote). }
+      assert (Hmb_slot : metablock_slot mb = s).
+      { exact (proj1 (proj2 Hcommon)). }
+      assert
+        (Hcurrent_chunk_slot :
+          chunk_header_slot (chunk_message_header chunk) = s).
+      {
+        pose proof
+          (Hchunk_witness chunk_proposer chunk_evidence Hlatest_evidence)
+          as Hcurrent_witness.
+        destruct (entry_root (evidence_entry chunk_evidence))
+          as [root |] eqn:Hroot.
+        2: {
+          unfold chunk_matches_entry_for_recipient in Hchunk_matches.
+          rewrite Hroot in Hchunk_matches.
+          discriminate.
+        }
+        destruct Hcurrent_witness as [Hentry_slot _].
+        unfold chunk_matches_entry_for_recipient in Hchunk_matches.
+        rewrite Hroot in Hchunk_matches.
+        apply decidable.bool_decide_eq_true_1 in Hchunk_matches.
+        destruct Hchunk_matches as
+          [_Hrecipient [Hchunk_entry_slot [_Hproposer _Hroot]]].
+        rewrite Hchunk_entry_slot, Hentry_slot, Hmb_slot.
+        reflexivity.
+      }
+      rewrite Hpacket_dst, Hpacket_body in Hhandler.
+      change
+        (@honest_protocol_message_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _ _ _ _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries valid_chunk_message valid_vote_message
+           valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           (local_clock receiver (te_time latest)) receiver (tp_src p)
+           (MMsgChunk chunk) st_before = (outputs, st_after, sent))
+        in Hhandler.
+      unfold honest_protocol_message_handler in Hhandler.
+      rewrite Hchunk_valid in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (chunk_seen chunk
+              (mss_chunks
+                 (get_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    st_before)) = false)) eqn:Hnew.
+      {
+        set
+          (recorded_st :=
+             put_slot_state s
+               (record_chunk
+                  (decidable.bool_decide
+                     (local_clock receiver (te_time latest) <= slot_deadline s))
+                  chunk (get_slot_state s st_before)) st_before).
+        assert
+          (Hchunks_recorded :
+            entries_chunk_quorums_reached
+              validators (metablock_entries mb)
+              (mss_chunks (get_slot_state s recorded_st)) = true).
+        {
+          eapply mcp_liveness_entries_chunk_quorums_from_recipients.
+          intros proposer evidence Hevidence.
+          specialize (Hchunk_witness proposer evidence Hevidence).
+          destruct (entry_root (evidence_entry evidence))
+            as [root |] eqn:Hroot.
+          2: { exact I. }
+          destruct Hchunk_witness as
+            [Hentry_slot [recipients [Hrecipients_nodup
+              [Hrecipients_quorum Hrecipients]]]].
+          exists recipients.
+          split; [ exact Hrecipients_nodup | ].
+          split; [ exact Hrecipients_quorum | ].
+          intros recipient Hrecipient.
+          destruct (Hrecipients recipient Hrecipient) as
+            [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+          split; [ exact Hrecipient_member | ].
+          destruct Hchunk_delivery as
+            [chunk_packet [chunk_outputs [chunk_new_packets [delivered_chunk
+              Hchunk_delivery]]]].
+          destruct Hchunk_delivery as
+            [Hchunk_ev_in [Hchunk_ev_kind [Hchunk_dst [Hchunk_body
+              [Hdelivered_valid [Hdelivered_matches
+                [_Hchunk_lower _Hchunk_upper]]]]]]].
+          assert
+            (Hdelivered_slot :
+              chunk_header_slot (chunk_message_header delivered_chunk) = s).
+          {
+            unfold chunk_matches_entry_for_recipient in Hdelivered_matches.
+            rewrite Hroot in Hdelivered_matches.
+            apply decidable.bool_decide_eq_true_1 in Hdelivered_matches.
+            destruct Hdelivered_matches as
+              [_Hrecipient [Hchunk_entry_slot [_Hproposer _Hroot]]].
+            rewrite Hchunk_entry_slot, Hentry_slot, Hmb_slot.
+            reflexivity.
+          }
+          assert
+            (Hpresent :
+              In delivered_chunk
+                (mss_chunks (get_slot_state s recorded_st))).
+          {
+            destruct
+              (mcp_liveness_event_before_or_at_split
+                 (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=latest)
+                 (net_before_middle:=net_before)
+                 (net_after_middle:=net_after) (net_final:=net)
+                 chunk_ev Htr Hprefix Hstep Hsuffix Hchunk_ev_in
+                 (Hlatest_max chunk_ev
+                    (List.in_or_app _ _ _ (or_intror Hchunk_ev_events))))
+              as [Heq | Hbefore].
+            {
+              subst chunk_ev.
+              rewrite Hlatest_kind in Hchunk_ev_kind.
+              inversion Hchunk_ev_kind; subst chunk_packet.
+              assert (Hdelivered_eq : delivered_chunk = chunk) by congruence.
+              subst delivered_chunk.
+              subst recorded_st.
+              rewrite mcp_liveness_get_put_slot_state_eq.
+              apply mcp_liveness_record_chunk_contains.
+            }
+            {
+              assert
+                (Hpresent_before :
+                  In delivered_chunk
+                    (mss_chunks
+                       (get_slot_state
+                          (chunk_header_slot
+                             (chunk_message_header delivered_chunk))
+                          st_before))).
+              {
+                eapply
+                  (mcp_liveness_delivered_valid_chunk_present_in_later_state
+                     (tr:=tr) (net:=net) (p:=chunk_packet)
+                     (outputs:=chunk_outputs)
+                     (new_packets:=chunk_new_packets)
+                     chunk_ev (ev_later:=latest)
+                     (chunk:=delivered_chunk) (pre_later:=pre)
+                     (post_later:=post) (net_before_later:=net_before)
+                     (net_after_later:=net_after) (st_later:=st_before));
+                  eauto.
+                { rewrite Hchunk_dst; exact Hreceiver_honest. }
+                { rewrite Hchunk_dst.
+                  exact Hcurrent_state. }
+              }
+              rewrite Hdelivered_slot in Hpresent_before.
+              subst recorded_st.
+              rewrite mcp_liveness_get_put_slot_state_eq.
+              apply mcp_liveness_record_chunk_preserves_chunks.
+              exact Hpresent_before.
+            }
+          }
+          exists delivered_chunk.
+          split; assumption.
+        }
+        assert
+          (Hactive_recorded : active_participating s recorded_st = true).
+        {
+          unfold active_participating, slot_opened, slot_finalized,
+            slot_skipped in Hactive |- *.
+          subst recorded_st.
+          simpl.
+          rewrite mcp_liveness_get_put_slot_state_eq.
+          rewrite mcp_liveness_record_chunk_preserves_finalized.
+          exact Hactive.
+        }
+        assert
+          (Hcert_recorded :
+            In (RetainedFallbackCommitCertificate s entries cert)
+              (mls_finalization_certificates recorded_st)).
+        { subst recorded_st; simpl; exact Hcert_before. }
+        assert
+          (Hready_recorded :
+            retained_finalization_recovery_ready
+              validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote valid_fast_commit_certificate
+              (RetainedFallbackCommitCertificate s entries cert)
+              recorded_st = true).
+        {
+          unfold retained_finalization_recovery_ready.
+          change
+            (fallback_commit_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote s entries cert &&
+             entries_chunk_quorums_reached
+               validators entries
+               (mss_chunks (get_slot_state s recorded_st)) = true).
+          subst entries.
+          rewrite Hcert_valid, Hchunks_recorded.
+          reflexivity.
+        }
+        rewrite Hcurrent_chunk_slot, Hactive in Hhandler.
+        simpl in Hhandler.
+        fold recorded_st in Hhandler.
+        assert
+          (Hcompleted_output :
+            In (MOutputCompleted (slot_number s)) outputs).
+        {
+          eapply
+            (mcp_liveness_continue_with_ready_retained_certificate_completes
+               (s:=s) (st':=st_after) (outs:=outputs) (sent:=sent)
+               receiver recorded_st
+               (RetainedFallbackCommitCertificate s entries cert)).
+          { exact Hactive_recorded. }
+          { exact Hcert_recorded. }
+          { reflexivity. }
+          { exact Hready_recorded. }
+          { exact Hhandler. }
+        }
+        exists latest.
+        split; [ exact Hlatest_in | ].
+        split; [ exact Hlatest_time | ].
+        unfold mcp_event_outputs.
+        destruct latest as [latest_time latest_kind].
+        cbn in Hlatest_kind |- *.
+        subst latest_kind.
+        split; assumption.
+      }
+      {
+        assert
+          (Hchunks_before :
+            entries_chunk_quorums_reached
+              validators (metablock_entries mb)
+              (mss_chunks (get_slot_state s st_before)) = true).
+        {
+          eapply mcp_liveness_entries_chunk_quorums_from_recipients.
+          intros proposer evidence Hevidence.
+          specialize (Hchunk_witness proposer evidence Hevidence).
+          destruct (entry_root (evidence_entry evidence))
+            as [root |] eqn:Hroot.
+          2: { exact I. }
+          destruct Hchunk_witness as
+            [Hentry_slot [recipients [Hrecipients_nodup
+              [Hrecipients_quorum Hrecipients]]]].
+          exists recipients.
+          split; [ exact Hrecipients_nodup | ].
+          split; [ exact Hrecipients_quorum | ].
+          intros recipient Hrecipient.
+          destruct (Hrecipients recipient Hrecipient) as
+            [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+          split; [ exact Hrecipient_member | ].
+          destruct Hchunk_delivery as
+            [chunk_packet [chunk_outputs [chunk_new_packets [delivered_chunk
+              Hchunk_delivery]]]].
+          destruct Hchunk_delivery as
+            [Hchunk_ev_in [Hchunk_ev_kind [Hchunk_dst [Hchunk_body
+              [Hdelivered_valid [Hdelivered_matches
+                [_Hchunk_lower _Hchunk_upper]]]]]]].
+          assert
+            (Hdelivered_slot :
+              chunk_header_slot (chunk_message_header delivered_chunk) = s).
+          {
+            unfold chunk_matches_entry_for_recipient in Hdelivered_matches.
+            rewrite Hroot in Hdelivered_matches.
+            apply decidable.bool_decide_eq_true_1 in Hdelivered_matches.
+            destruct Hdelivered_matches as
+              [_Hrecipient [Hchunk_entry_slot [_Hproposer _Hroot]]].
+            rewrite Hchunk_entry_slot, Hentry_slot, Hmb_slot.
+            reflexivity.
+          }
+          assert
+            (Hpresent :
+              In delivered_chunk
+                (mss_chunks (get_slot_state s st_before))).
+          {
+            destruct
+              (mcp_liveness_event_before_or_at_split
+                 (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=latest)
+                 (net_before_middle:=net_before)
+                 (net_after_middle:=net_after) (net_final:=net)
+                 chunk_ev Htr Hprefix Hstep Hsuffix Hchunk_ev_in
+                 (Hlatest_max chunk_ev
+                    (List.in_or_app _ _ _ (or_intror Hchunk_ev_events))))
+              as [Heq | Hbefore].
+            {
+              subst chunk_ev.
+              rewrite Hlatest_kind in Hchunk_ev_kind.
+              inversion Hchunk_ev_kind; subst chunk_packet.
+              assert (Hdelivered_eq : delivered_chunk = chunk) by congruence.
+              subst delivered_chunk.
+              apply mcp_liveness_chunk_seen_true_in.
+              destruct
+                (chunk_seen chunk (mss_chunks (get_slot_state s st_before)))
+                eqn:Hseen.
+              { reflexivity. }
+              exfalso.
+              apply decidable.bool_decide_eq_false_1 in Hnew.
+              rewrite Hcurrent_chunk_slot in Hnew.
+              apply Hnew.
+              exact Hseen.
+            }
+            {
+              assert
+                (Hpresent_before :
+                  In delivered_chunk
+                    (mss_chunks
+                       (get_slot_state
+                          (chunk_header_slot
+                             (chunk_message_header delivered_chunk))
+                          st_before))).
+              {
+                eapply
+                  (mcp_liveness_delivered_valid_chunk_present_in_later_state
+                     (tr:=tr) (net:=net) (p:=chunk_packet)
+                     (outputs:=chunk_outputs)
+                     (new_packets:=chunk_new_packets)
+                     chunk_ev (ev_later:=latest)
+                     (chunk:=delivered_chunk) (pre_later:=pre)
+                     (post_later:=post) (net_before_later:=net_before)
+                     (net_after_later:=net_after) (st_later:=st_before));
+                  eauto.
+                { rewrite Hchunk_dst; exact Hreceiver_honest. }
+                { rewrite Hchunk_dst.
+                  exact Hcurrent_state. }
+              }
+              rewrite Hdelivered_slot in Hpresent_before.
+              exact Hpresent_before.
+            }
+          }
+          exists delivered_chunk.
+          split; assumption.
+        }
+        assert
+          (Hready_before :
+            retained_finalization_recovery_ready
+              validators sign_fallback_entry sign_commit_entries
+              valid_commit_vote valid_fast_commit_certificate
+              (RetainedFallbackCommitCertificate s entries cert)
+              st_before = true).
+        {
+          unfold retained_finalization_recovery_ready.
+          change
+            (fallback_commit_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote s entries cert &&
+             entries_chunk_quorums_reached
+               validators entries
+               (mss_chunks (get_slot_state s st_before)) = true).
+          subst entries.
+          rewrite Hcert_valid, Hchunks_before.
+          reflexivity.
+        }
+        rewrite Hcurrent_chunk_slot, Hactive in Hhandler.
+        simpl in Hhandler.
+        assert
+          (Hcompleted_output :
+            In (MOutputCompleted (slot_number s)) outputs).
+        {
+          eapply
+            (mcp_liveness_continue_with_ready_retained_certificate_completes
+               (s:=s) (st':=st_after) (outs:=outputs) (sent:=sent)
+               receiver st_before
+               (RetainedFallbackCommitCertificate s entries cert)).
+          { exact Hactive. }
+          { exact Hcert_before. }
+          { reflexivity. }
+          { exact Hready_before. }
+          { exact Hhandler. }
+        }
+        exists latest.
+        split; [ exact Hlatest_in | ].
+        split; [ exact Hlatest_time | ].
+        unfold mcp_event_outputs.
+        destruct latest as [latest_time latest_kind].
+        cbn in Hlatest_kind |- *.
+        subst latest_kind.
+        split; assumption.
+      }
+    }
+    destruct (Hvote_source latest Hlatest_vote_event)
       as [latest_sender [Hlatest_sender_filter Hlatest_delivery]].
     destruct Hlatest_delivery as
       [p [outputs [new_packets Hlatest_delivery]]].
@@ -99544,7 +100971,7 @@ Section McpLivenessProofs.
       (Hlatest_time : te_time latest <= deadline).
     {
       subst deadline.
-      exact (Htime latest Hlatest_in_events).
+      exact (Hvote_time latest Hlatest_vote_event).
     }
     assert
       (Hnot_skipped :
@@ -99598,7 +101025,7 @@ Section McpLivenessProofs.
         apply List.filter_In.
         split; assumption.
       }
-      destruct (Hwitness v Hv_filter)
+      destruct (Hvote_witness v Hv_filter)
         as [ev [Hev_in_events Hev_delivery]].
       destruct Hev_delivery as
         [p_v [outputs_v [new_packets_v Hev_delivery]]].
@@ -99610,7 +101037,7 @@ Section McpLivenessProofs.
            (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=latest)
            (net_before_middle:=net_before) (net_after_middle:=net_after)
            (net_final:=net) ev Htr Hprefix Hstep Hsuffix Hev_in
-           (Hlatest_max ev Hev_in_events))
+           (Hlatest_max ev (List.in_or_app _ _ _ (or_introl Hev_in_events))))
         as [Heq | Hev_before].
       {
         subst ev.
@@ -99749,6 +101176,119 @@ Section McpLivenessProofs.
             (mcp_liveness_honest_commit_votes_verify
                Henv (v:=v) s entries Hv_honest).
         }
+      }
+    }
+    assert (Hmb_slot : metablock_slot mb = s).
+    {
+      exact (proj1 (proj2 Hcommon)).
+    }
+    assert
+      (Hchunks_before_latest :
+        entries_chunk_quorums_reached
+          validators (metablock_entries mb)
+          (mss_chunks (get_slot_state s st_before)) = true).
+    {
+      eapply mcp_liveness_entries_chunk_quorums_from_recipients.
+      intros proposer evidence Hevidence.
+      specialize (Hchunk_witness proposer evidence Hevidence).
+      destruct (entry_root (evidence_entry evidence)) as [root |] eqn:Hroot.
+      2: { exact I. }
+      destruct Hchunk_witness as
+        [Hentry_slot [recipients [Hrecipients_nodup
+          [Hrecipients_quorum Hrecipients]]]].
+      exists recipients.
+      split.
+      {
+        exact Hrecipients_nodup.
+      }
+      split.
+      {
+        exact Hrecipients_quorum.
+      }
+      intros recipient Hrecipient.
+      destruct (Hrecipients recipient Hrecipient) as
+        [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+      split.
+      {
+        exact Hrecipient_member.
+      }
+      destruct Hchunk_delivery as
+        [chunk_packet [chunk_outputs [chunk_new_packets [chunk
+          Hchunk_delivery]]]].
+      destruct Hchunk_delivery as
+        [Hchunk_ev_in [Hchunk_ev_kind [Hchunk_dst [Hchunk_body
+          [Hchunk_valid [Hchunk_matches
+            [_Hchunk_lower Hchunk_upper]]]]]]].
+      assert (Hchunk_ev_before : te_time chunk_ev < te_time latest).
+      {
+        destruct
+          (mcp_liveness_event_before_or_at_split
+             (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=latest)
+             (net_before_middle:=net_before) (net_after_middle:=net_after)
+             (net_final:=net) chunk_ev Htr Hprefix Hstep Hsuffix
+             Hchunk_ev_in
+             (Hlatest_max chunk_ev
+                (List.in_or_app _ _ _ (or_intror Hchunk_ev_events))))
+          as [Heq | Hbefore].
+        {
+          subst chunk_ev.
+          rewrite Hlatest_kind in Hchunk_ev_kind.
+          inversion Hchunk_ev_kind; subst chunk_packet.
+          rewrite Hpacket_body in Hchunk_body.
+          discriminate.
+        }
+        {
+          exact Hbefore.
+        }
+      }
+      assert
+        (Hchunk_present :
+          In chunk
+            (mss_chunks
+               (get_slot_state
+                  (chunk_header_slot (chunk_message_header chunk))
+                  st_before))).
+      {
+        eapply
+          (mcp_liveness_delivered_valid_chunk_present_in_later_state
+             (tr:=tr) (net:=net) (p:=chunk_packet)
+             (outputs:=chunk_outputs) (new_packets:=chunk_new_packets)
+             chunk_ev (ev_later:=latest)
+             (chunk:=chunk) (pre_later:=pre) (post_later:=post)
+             (net_before_later:=net_before) (net_after_later:=net_after)
+             (st_later:=st_before)); eauto.
+        {
+          rewrite Hchunk_dst.
+          exact Hreceiver_honest.
+        }
+        {
+          rewrite Hchunk_dst.
+          rewrite Hpacket_dst in Hstate_before.
+          exact Hstate_before.
+        }
+      }
+      assert
+        (Hchunk_slot :
+          chunk_header_slot (chunk_message_header chunk) = s).
+      {
+        unfold chunk_matches_entry_for_recipient in Hchunk_matches.
+        rewrite Hroot in Hchunk_matches.
+        apply decidable.bool_decide_eq_true_1 in Hchunk_matches.
+        destruct Hchunk_matches as
+          [_Hrecipient [Hchunk_entry_slot
+            [_Hproposer _Hroot]]].
+        rewrite Hchunk_entry_slot.
+        rewrite Hentry_slot.
+        exact Hmb_slot.
+      }
+      exists chunk.
+      split.
+      {
+        rewrite Hchunk_slot in Hchunk_present.
+        exact Hchunk_present.
+      }
+      {
+        exact Hchunk_matches.
       }
     }
     assert
@@ -100036,12 +101576,95 @@ Section McpLivenessProofs.
            Hhonest_dst Hstep Hstate_dst Hdeliver)
         as [st_after [sent [next_id'
           [_Hstate_after [Hhandler _Htag]]]]].
-      destruct Hbody as [[commit_slot [mb [cert Hbody]]]
-        | [[commit_vote Hbody]
-          | [[fast_slot [entries [cert Hbody]]]
-            | [[fallback_commit_vote Hbody]
-              | [fallback_slot [fallback_entries
-                  [fallback_cert Hbody]]]]]]].
+      destruct Hbody as [[chunk Hbody]
+        | [[vote Hbody]
+          | [[commit_slot [mb [cert Hbody]]]
+            | [[commit_vote Hbody]
+              | [[fast_slot [entries [cert Hbody]]]
+                | [[fallback_commit_vote Hbody]
+                  | [[fallback_slot [fallback_entries
+                      [fallback_cert Hbody]]]
+                    | [recovery_cert [recovery_chunks Hbody]]]]]]]]].
+      {
+        pose proof
+          (mcp_liveness_honest_net_handler_effective
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) (tp_body p) st_before
+             (effective_src :=
+                erm_src
+                  (effective_received_message (tp_src p) (tp_body p)))
+             (effective_msg := MMsgChunk chunk)
+             (st' := st_after) (outs := outputs) (sent := sent)
+             eq_refl Hbody Hhandler)
+          as Hhandler_effective.
+        destruct
+          (@mcp_honest_net_handler_chunk_completed_log_contains
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p)
+             (erm_src
+                (effective_received_message (tp_src p) (tp_body p)))
+             chunk st_before st_after outputs sent (slot_number s)
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler_effective Hcompleted_output Hnext Hnot_skipped
+             Hprefix_resolved)
+          as [raw_pv [log [Hraw_slot [_Hfinalized
+            [Hlog_output Hcontains]]]]].
+        eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+        { exact Hexec. }
+        { exact Henv. }
+        { exact Hin. }
+        { exact Hhonest. }
+        { exact Hev_in. }
+        { lia. }
+        {
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          { exact Hdeliver_kind. }
+          { exact Hlog_output. }
+        }
+        { exact Hcontains. }
+        { exact Hraw_slot. }
+      }
+      {
+        pose proof
+          (mcp_liveness_honest_net_handler_effective
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) (tp_body p) st_before
+             (effective_src :=
+                erm_src
+                  (effective_received_message (tp_src p) (tp_body p)))
+             (effective_msg := MMsgVote vote)
+             (st' := st_after) (outs := outputs) (sent := sent)
+             eq_refl Hbody Hhandler)
+          as Hhandler_effective.
+        destruct
+          (@mcp_honest_net_handler_vote_completed_log_contains
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p)
+             (erm_src
+                (effective_received_message (tp_src p) (tp_body p)))
+             vote st_before st_after outputs sent (slot_number s)
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler_effective Hcompleted_output Hnext Hnot_skipped
+             Hprefix_resolved)
+          as [raw_pv [log [Hraw_slot [_Hfinalized
+            [Hlog_output Hcontains]]]]].
+        eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+        { exact Hexec. }
+        { exact Henv. }
+        { exact Hin. }
+        { exact Hhonest. }
+        { exact Hev_in. }
+        { lia. }
+        {
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          { exact Hdeliver_kind. }
+          { exact Hlog_output. }
+        }
+        { exact Hcontains. }
+        { exact Hraw_slot. }
+      }
       {
         pose proof
           (mcp_liveness_honest_net_handler_effective
@@ -100348,6 +101971,48 @@ Section McpLivenessProofs.
         {
           exact Hraw_slot.
         }
+      }
+      {
+        pose proof
+          (mcp_liveness_honest_net_handler_effective
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) (tp_body p) st_before
+             (effective_src :=
+                erm_src
+                  (effective_received_message (tp_src p) (tp_body p)))
+             (effective_msg :=
+                MMsgRecoveryBundle recovery_cert recovery_chunks)
+             (st' := st_after) (outs := outputs) (sent := sent)
+             eq_refl Hbody Hhandler)
+          as Hhandler_effective.
+        destruct
+          (@mcp_honest_net_handler_recovery_bundle_completed_log_contains
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p)
+             (erm_src
+                (effective_received_message (tp_src p) (tp_body p)))
+             recovery_cert recovery_chunks st_before st_after outputs sent
+             (slot_number s)
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler_effective Hcompleted_output Hnext Hnot_skipped
+             Hprefix_resolved)
+          as [raw_pv [log [Hraw_slot [_Hfinalized
+            [Hlog_output Hcontains]]]]].
+        eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+        { exact Hexec. }
+        { exact Henv. }
+        { exact Hin. }
+        { exact Hhonest. }
+        { exact Hev_in. }
+        { lia. }
+        {
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          { exact Hdeliver_kind. }
+          { exact Hlog_output. }
+        }
+        { exact Hcontains. }
+        { exact Hraw_slot. }
       }
     }
   Qed.
@@ -100746,6 +102411,7 @@ Section McpLivenessProofs.
     In (MOutputOpened opened) outs.
   Proof.
     unfold honest_input_handler.
+    unfold honest_open_slot_handler.
     destruct (slot_opened opened st || slot_resolved opened st).
     {
       intros Hhandler Hcompleted.
@@ -100764,11 +102430,17 @@ Section McpLivenessProofs.
            validators sign_fallback_entry sign_commit_entries
            valid_commit_vote valid_fast_commit_certificate retained).
       {
-        intros Hhandler _Hcompleted.
-        inversion Hhandler; subst.
-        simpl.
-        left.
-        reflexivity.
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate retained
+             (open_slot_and_skip_lower opened st)).
+        all:
+          intros Hhandler _Hcompleted;
+          inversion Hhandler; subst;
+          simpl;
+          left;
+          reflexivity.
       }
       {
         intros Hhandler Hcompleted.
@@ -100840,6 +102512,16 @@ Section McpLivenessProofs.
       {
         pose proof
           (mcp_liveness_ready_finalization_certificate_for_slot Hretained) as Hretained_slot.
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate retained
+             opened_state) eqn:Hrecovery_ready.
+        2: {
+          inversion Hhandler; subst; simpl in Hcompleted.
+          destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+            discriminate.
+        }
         unfold finalize_retained_certificate in Hhandler.
         destruct
           (@emit_finalization_outputs

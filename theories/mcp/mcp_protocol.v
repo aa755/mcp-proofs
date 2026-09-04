@@ -3144,7 +3144,14 @@ Section McpProtocol.
             if active_participating s st
             then continue_after_chunk_progress me s ([], st', [])
             else ([], st', [])
-          else ([], st, [])
+          else
+            (* The chunk may have arrived before the certificate or pending
+               MVBA decision that needs it.  Rechecking on a duplicate makes
+               the receive trigger independent of packet reordering; the
+               pending-vote and finalization transitions are idempotent. *)
+            if active_participating s st
+            then continue_after_chunk_progress me s ([], st, [])
+            else ([], st, [])
         else ([], st, [])
     | MMsgVote vote =>
         let s := vote_message_slot vote in
