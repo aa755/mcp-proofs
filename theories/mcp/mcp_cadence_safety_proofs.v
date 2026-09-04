@@ -940,6 +940,7 @@ Section McpCadenceSafetyProofs.
       intros Hopen.
       inversion Hopen; subst.
       cbn [honest_input_handler].
+      unfold honest_open_slot_handler.
       rewrite Hresolved.
       reflexivity.
     }
@@ -1225,15 +1226,20 @@ Section McpCadenceSafetyProofs.
   Proof.
     intros Hopen Hno_log.
     unfold cadence_open_chorus_slot in Hopen.
-    destruct (slot_opened s chorus || slot_resolved s chorus).
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hresolved.
     {
       inversion Hopen; subst; clear Hopen.
       reflexivity.
     }
     {
+      unfold honest_open_slot_handler in Hopen.
+      rewrite Hresolved in Hopen.
       destruct
-        (finalization_certificate_for
-           s
+        (ready_finalization_certificate_for
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate
+           s (open_slot_and_skip_lower s chorus)
            (mls_finalization_certificates
               (open_slot_and_skip_lower s chorus))) as [cert|].
       {
@@ -1241,10 +1247,20 @@ Section McpCadenceSafetyProofs.
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
-
-             valid_fast_commit_certificate cert);
-          inversion Hopen; subst; clear Hopen;
+             valid_fast_commit_certificate cert).
+        {
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate cert
+               (open_slot_and_skip_lower s chorus));
+            inversion Hopen; subst; clear Hopen;
+            discriminate Hno_log.
+        }
+        {
+          inversion Hopen; subst; clear Hopen.
           discriminate Hno_log.
+        }
       }
       {
         inversion Hopen; subst; clear Hopen.
@@ -1639,55 +1655,81 @@ Section McpCadenceSafetyProofs.
   Proof.
     intros Hopen Hrecover_slot Hfast_slot Hfallback_slot Huses.
     unfold cadence_open_chorus_slot in Hopen.
-    destruct (slot_opened s chorus || slot_resolved s chorus);
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hresolved;
       inversion Hopen; subst; clear Hopen.
     {
       exact Huses.
     }
     {
+      unfold honest_open_slot_handler in H0.
+      rewrite Hresolved in H0.
       destruct
-        (finalization_certificate_for
-           s (mls_finalization_certificates (add_open_slot s chorus)))
+        (ready_finalization_certificate_for
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate
+           s (open_slot_and_skip_lower s chorus)
+           (mls_finalization_certificates
+              (open_slot_and_skip_lower s chorus)))
         as [retained|] eqn:Hretained.
       {
         destruct
           (retained_finalization_certificate_valid
              validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
-
-             valid_fast_commit_certificate retained) eqn:Hvalid;
-          inversion H0; subst; clear H0.
+             valid_fast_commit_certificate retained) eqn:Hvalid.
         {
-          assert
-            (Hnew_slot :
-              slot_ok (pv_slot
-                (recover_proposals
-                   (retained_finalization_slot retained)
-                   (retained_finalization_entries retained)))).
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate retained
+               (open_slot_and_skip_lower s chorus)) eqn:Hready;
+            inversion H0; subst; clear H0.
           {
-            rewrite Hrecover_slot.
-            destruct retained as
-              [retained_slot entries fast_cert |
-               retained_slot entries fallback_cert];
-              simpl in Hvalid |- *.
+            assert
+              (Hnew_slot :
+                slot_ok (pv_slot
+                  (recover_proposals
+                     (retained_finalization_slot retained)
+                     (retained_finalization_entries retained)))).
             {
-              eapply Hfast_slot.
-              exact Hvalid.
+              rewrite Hrecover_slot.
+              destruct retained as
+                [retained_slot entries fast_cert |
+                 retained_slot entries fallback_cert];
+                simpl in Hvalid |- *.
+              {
+                eapply Hfast_slot.
+                exact Hvalid.
+              }
+              {
+                eapply Hfallback_slot.
+                exact Hvalid.
+              }
             }
+            pose proof
+              (open_slot_and_skip_lower_uses_slots
+                 (slot_ok:=slot_ok) s (st:=chorus) Huses)
+              as [Hlog Hfinalized].
+            split.
             {
-              eapply Hfallback_slot.
-              exact Hvalid.
-            }
-          }
-          pose proof
-            (open_slot_and_skip_lower_uses_slots
-               (slot_ok:=slot_ok) s (st:=chorus) Huses)
-            as [Hlog Hfinalized].
-          split.
-          {
-            apply flush_completed_log_uses_slots.
-            {
-              exact Hlog.
+              apply flush_completed_log_uses_slots.
+              {
+                exact Hlog.
+              }
+              {
+                unfold finalized_vectors_use_slots, vectors_use_slots in *.
+                intros pv Hin.
+                destruct Hin as [Hin | Hin].
+                {
+                  subst pv.
+                  exact Hnew_slot.
+                }
+                {
+                  apply Hfinalized.
+                  exact Hin.
+                }
+              }
             }
             {
               unfold finalized_vectors_use_slots, vectors_use_slots in *.
@@ -1704,20 +1746,12 @@ Section McpCadenceSafetyProofs.
             }
           }
           {
-            unfold finalized_vectors_use_slots, vectors_use_slots in *.
-            intros pv Hin.
-            destruct Hin as [Hin | Hin].
-            {
-              subst pv.
-              exact Hnew_slot.
-            }
-            {
-              apply Hfinalized.
-              exact Hin.
-            }
+            apply open_slot_and_skip_lower_uses_slots.
+            exact Huses.
           }
         }
         {
+          inversion H0; subst; clear H0.
           apply open_slot_and_skip_lower_uses_slots.
           exact Huses.
         }
@@ -1877,15 +1911,22 @@ Section McpCadenceSafetyProofs.
   Proof.
     intros Hopen Hfast_vector Hfallback_vector Hsatisfy.
     unfold cadence_open_chorus_slot in Hopen.
-    destruct (slot_opened s chorus || slot_resolved s chorus);
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hresolved;
       inversion Hopen; subst; clear Hopen.
     {
       exact Hsatisfy.
     }
     {
+      unfold honest_open_slot_handler in H0.
+      rewrite Hresolved in H0.
       destruct
-        (finalization_certificate_for
-           s (mls_finalization_certificates (add_open_slot s chorus)))
+        (ready_finalization_certificate_for
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate
+           s (open_slot_and_skip_lower s chorus)
+           (mls_finalization_certificates
+              (open_slot_and_skip_lower s chorus)))
         as [retained|] eqn:Hretained.
       {
         destruct
@@ -1893,37 +1934,56 @@ Section McpCadenceSafetyProofs.
              validators sign_fallback_entry sign_commit_entries
             valid_commit_vote
 
-             valid_fast_commit_certificate retained) eqn:Hvalid;
-          inversion H0; subst; clear H0.
+             valid_fast_commit_certificate retained) eqn:Hvalid.
         {
-          assert
-            (Hnew :
-              P
-                (recover_proposals
-                   (retained_finalization_slot retained)
-                   (retained_finalization_entries retained))).
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate retained
+               (open_slot_and_skip_lower s chorus)) eqn:Hready;
+            inversion H0; subst; clear H0.
           {
-            destruct retained as
-              [retained_slot entries fast_cert |
-               retained_slot entries fallback_cert];
-              simpl in Hvalid |- *.
+            assert
+              (Hnew :
+                P
+                  (recover_proposals
+                     (retained_finalization_slot retained)
+                     (retained_finalization_entries retained))).
             {
-              eapply Hfast_vector.
-              exact Hvalid.
+              destruct retained as
+                [retained_slot entries fast_cert |
+                 retained_slot entries fallback_cert];
+                simpl in Hvalid |- *.
+              {
+                eapply Hfast_vector.
+                exact Hvalid.
+              }
+              {
+                eapply Hfallback_vector.
+                exact Hvalid.
+              }
             }
+            pose proof
+              (open_slot_and_skip_lower_vectors_satisfy
+                 (P:=P) s Hsatisfy) as [Hlog Hfinalized].
+            split.
             {
-              eapply Hfallback_vector.
-              exact Hvalid.
-            }
-          }
-          pose proof
-            (open_slot_and_skip_lower_vectors_satisfy
-               (P:=P) s Hsatisfy) as [Hlog Hfinalized].
-          split.
-          {
-            apply flush_completed_log_vectors_satisfy.
-            {
-              exact Hlog.
+              apply flush_completed_log_vectors_satisfy.
+              {
+                exact Hlog.
+              }
+              {
+                intros pv Hin.
+                destruct Hin as [Hin | Hin].
+                {
+                  subst pv.
+                  exact Hnew.
+                }
+                {
+                  apply Hfinalized.
+                  exact Hin.
+                }
+              }
             }
             {
               intros pv Hin.
@@ -1939,19 +1999,12 @@ Section McpCadenceSafetyProofs.
             }
           }
           {
-            intros pv Hin.
-            destruct Hin as [Hin | Hin].
-            {
-              subst pv.
-              exact Hnew.
-            }
-            {
-              apply Hfinalized.
-              exact Hin.
-            }
+            apply open_slot_and_skip_lower_vectors_satisfy.
+            exact Hsatisfy.
           }
         }
         {
+          inversion H0; subst; clear H0.
           apply open_slot_and_skip_lower_vectors_satisfy.
           exact Hsatisfy.
         }
@@ -2754,9 +2807,13 @@ Section McpCadenceSafetyProofs.
       simpl in Hin.
       contradiction.
     }
+    unfold honest_open_slot_handler in Hopen.
+    rewrite Hresolved in Hopen.
     destruct
-      (finalization_certificate_for
-         s
+      (ready_finalization_certificate_for
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         s (open_slot_and_skip_lower s chorus)
          (mls_finalization_certificates
             (open_slot_and_skip_lower s chorus)))
       as [retained|] eqn:Hretained.
@@ -2768,18 +2825,35 @@ Section McpCadenceSafetyProofs.
 
            valid_fast_commit_certificate retained) eqn:Hvalid.
       {
-        inversion Hopen; subst; clear Hopen.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]];
-          try discriminate.
-        inversion Hin; subst slot_no.
-        apply f_equal.
-        exact
-          (finalization_certificate_for_slot
-             s
-             (mls_finalization_certificates
-                (open_slot_and_skip_lower s chorus))
-             (cert:=retained) Hretained).
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate retained
+             (open_slot_and_skip_lower s chorus)) eqn:Hready.
+        {
+          inversion Hopen; subst; clear Hopen.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]];
+            try discriminate.
+          inversion Hin; subst slot_no.
+          apply f_equal.
+          exact
+            (proj1
+               (@ready_finalization_certificate_for_spec
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert _ _ _
+                  validators sign_fallback_entry sign_commit_entries
+                  valid_commit_vote valid_fast_commit_certificate
+                  s (open_slot_and_skip_lower s chorus)
+                  (mls_finalization_certificates
+                     (open_slot_and_skip_lower s chorus))
+                  retained Hretained)).
+        }
+        {
+          inversion Hopen; subst; clear Hopen.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | []]]; discriminate.
+        }
       }
       {
         inversion Hopen; subst; clear Hopen.
@@ -2976,9 +3050,13 @@ Section McpCadenceSafetyProofs.
       simpl in Hin.
       contradiction.
     }
+    unfold honest_open_slot_handler in Hopen.
+    rewrite Hresolved in Hopen.
     destruct
-      (finalization_certificate_for
-         s
+      (ready_finalization_certificate_for
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         s (open_slot_and_skip_lower s chorus)
          (mls_finalization_certificates
             (open_slot_and_skip_lower s chorus)))
       as [retained|] eqn:Hretained.
@@ -2990,12 +3068,26 @@ Section McpCadenceSafetyProofs.
 
            valid_fast_commit_certificate retained) eqn:Hvalid.
       {
-        inversion Hopen; subst; clear Hopen.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]];
-          try discriminate.
-        inversion Hin.
-        reflexivity.
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate retained
+             (open_slot_and_skip_lower s chorus)).
+        {
+          inversion Hopen; subst; clear Hopen.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]];
+            try discriminate.
+          inversion Hin.
+          reflexivity.
+        }
+        {
+          inversion Hopen; subst; clear Hopen.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | []]]; try discriminate.
+          inversion Hin.
+          reflexivity.
+        }
       }
       {
         inversion Hopen; subst; clear Hopen.
@@ -3135,35 +3227,21 @@ Section McpCadenceSafetyProofs.
     In (MOutputOpened s) outputs.
   Proof.
     intros Hnot_opened Hnot_completed Hnot_skipped Hopen.
-    unfold cadence_open_chorus_slot in Hopen.
-    rewrite
-      (slot_opened_false_of_slot_number_opened_false s chorus
-         Hnot_opened) in Hopen.
-    rewrite
-      (slot_resolved_false_of_slot_number_facts s chorus
-         Hnot_completed Hnot_skipped) in Hopen.
-    simpl in Hopen.
-    destruct
-      (finalization_certificate_for
-         s
-         (mls_finalization_certificates
-            (add_open_slot s chorus)))
-      as [retained|].
+    eapply honest_input_handler_open_guard_outputs_opened.
     {
-      destruct
-        (retained_finalization_certificate_valid
-           validators sign_fallback_entry sign_commit_entries
-          valid_commit_vote
-
-           valid_fast_commit_certificate retained);
-        inversion Hopen; subst; clear Hopen;
-        simpl;
-        auto.
+      rewrite
+        (slot_opened_false_of_slot_number_opened_false s chorus
+           Hnot_opened).
+      rewrite
+        (slot_resolved_false_of_slot_number_facts s chorus
+           Hnot_completed Hnot_skipped).
+      reflexivity.
     }
     {
-      inversion Hopen; subst; clear Hopen.
-      simpl.
-      auto.
+      exact
+        (cadence_open_chorus_slot_as_input_handler
+           me s chorus (chorus':=chorus')
+           (outputs:=outputs) (sent:=sent) (timers:=timers) Hopen).
     }
   Qed.
 
@@ -6285,14 +6363,19 @@ Section McpCadenceSafetyProofs.
   Proof.
     intros Hopen Hin.
     unfold cadence_open_chorus_slot in Hopen.
-    destruct (slot_opened s chorus || slot_resolved s chorus).
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hresolved.
     {
       inversion Hopen; subst; clear Hopen.
       exact Hin.
     }
+    unfold honest_open_slot_handler in Hopen.
+    rewrite Hresolved in Hopen.
     destruct
-      (finalization_certificate_for
-         s
+      (ready_finalization_certificate_for
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         s (open_slot_and_skip_lower s chorus)
          (mls_finalization_certificates
             (open_slot_and_skip_lower s chorus)))
       as [retained|].
@@ -6304,17 +6387,33 @@ Section McpCadenceSafetyProofs.
 
            valid_fast_commit_certificate retained).
       {
-        inversion Hopen; subst; clear Hopen.
-        change
-          (In pv
-             (recover_proposals
-                (retained_finalization_slot retained)
-                (retained_finalization_entries retained) ::
-              mls_finalized_vectors
-                (open_slot_and_skip_lower s chorus))).
-        right.
-        rewrite open_slot_and_skip_lower_finalized_vectors.
-        exact Hin.
+        destruct
+          (retained_finalization_recovery_ready
+             validators sign_fallback_entry sign_commit_entries
+             valid_commit_vote valid_fast_commit_certificate retained
+             (open_slot_and_skip_lower s chorus)).
+        {
+          inversion Hopen; subst; clear Hopen.
+          change
+            (In pv
+               (recover_proposals
+                  (retained_finalization_slot retained)
+                  (retained_finalization_entries retained) ::
+                mls_finalized_vectors
+                  (open_slot_and_skip_lower s chorus))).
+          right.
+          rewrite open_slot_and_skip_lower_finalized_vectors.
+          exact Hin.
+        }
+        {
+          inversion Hopen; subst; clear Hopen.
+          change
+            (In pv
+               (mls_finalized_vectors
+                  (open_slot_and_skip_lower s chorus))).
+          rewrite open_slot_and_skip_lower_finalized_vectors.
+          exact Hin.
+        }
       }
       {
         inversion Hopen; subst; clear Hopen.
@@ -12002,6 +12101,7 @@ Section McpCadenceSafetyProofs.
       | vote
       | vote
       | s entries cert
+      | recovery_cert recovery_chunks
       | s mb cert
       | replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
