@@ -96980,7 +96980,7 @@ Section McpLivenessProofs.
     assert
       (Hsent :
         In (dst, vote_msg)
-          (chunk_broadcasts validators selected ++
+          (chunk_broadcasts validators (chunks_for_slot s selected) ++
            broadcast validators vote_msg)).
     {
       apply in_or_app.
@@ -96991,7 +96991,7 @@ Section McpLivenessProofs.
     destruct
       (@tag_packets_from_out McpTimedParamsT
          (te_time ev) next_id sender
-         (chunk_broadcasts validators selected ++
+         (chunk_broadcasts validators (chunks_for_slot s selected) ++
           broadcast validators vote_msg)
          new_packets next_id' dst vote_msg
          Htag Hsent)
@@ -96999,7 +96999,7 @@ Section McpLivenessProofs.
     pose proof
       (@tag_packets_from_sender McpTimedParamsT
          (te_time ev) next_id sender
-         (chunk_broadcasts validators selected ++
+         (chunk_broadcasts validators (chunks_for_slot s selected) ++
           broadcast validators vote_msg)
          new_packets next_id' p Htag Hp_in)
       as Hsender.
@@ -97064,48 +97064,6 @@ Section McpLivenessProofs.
         rewrite List.forallb_forall in Hslot_valid.
         exact (Hslot_valid chunk Hchunk_local).
       }
-      assert
-        (Hchunk_sent :
-          In (dst, (MMsgChunk chunk : McpMessageT))
-            (chunk_broadcasts validators selected ++
-             broadcast validators vote_msg)).
-      {
-        apply in_or_app.
-        left.
-        unfold chunk_broadcasts.
-        apply in_flat_map.
-        exists chunk.
-        split; [exact Hchunk_selected |].
-        apply mcp_liveness_broadcast_in.
-        exact Hdst.
-      }
-      destruct
-        (@tag_packets_from_out McpTimedParamsT
-           (te_time ev) next_id sender
-           (chunk_broadcasts validators selected ++
-            broadcast validators vote_msg)
-           new_packets next_id' dst (MMsgChunk chunk)
-           Htag Hchunk_sent)
-        as [chunk_packet [Hchunk_packet_in
-          [Hchunk_src [Hchunk_dst [Hchunk_body Hchunk_sent_at]]]]].
-      pose proof
-        (@tag_packets_from_sender McpTimedParamsT
-           (te_time ev) next_id sender
-           (chunk_broadcasts validators selected ++
-            broadcast validators vote_msg)
-           new_packets next_id' chunk_packet Htag Hchunk_packet_in)
-        as Hchunk_sender.
-      assert
-        (Hchunk_packet_event :
-          In chunk_packet (@event_sent_packets McpTimedParamsT ev)).
-      {
-        unfold event_sent_packets.
-        rewrite Hkind.
-        simpl.
-        exact Hchunk_packet_in.
-      }
-      exists chunk, chunk_packet.
-      repeat split; try assumption.
       assert (Hentry_slot : entry_slot entry = s).
       {
         destruct
@@ -97127,6 +97085,65 @@ Section McpLivenessProofs.
         rewrite <- Hsource_entry_slot.
         exact Hsource_slot.
       }
+      assert
+        (Hchunk_selected_for_slot :
+          In chunk (chunks_for_slot s selected)).
+      {
+        unfold chunks_for_slot.
+        apply List.filter_In.
+        split; [exact Hchunk_selected |].
+        apply decidable.bool_decide_eq_true_2.
+        unfold chunk_matches_entry_for_recipient in Hchunk_matches.
+        rewrite Hroot in Hchunk_matches.
+        apply decidable.bool_decide_eq_true_1 in Hchunk_matches.
+        destruct Hchunk_matches as
+          [_Hchunk_recipient [Hchunk_entry_slot
+            [_Hchunk_proposer _Hchunk_root]]].
+        rewrite Hchunk_entry_slot.
+        exact Hentry_slot.
+      }
+      assert
+        (Hchunk_sent :
+          In (dst, (MMsgChunk chunk : McpMessageT))
+            (chunk_broadcasts validators (chunks_for_slot s selected) ++
+             broadcast validators vote_msg)).
+      {
+        apply in_or_app.
+        left.
+        unfold chunk_broadcasts.
+        apply in_flat_map.
+        exists chunk.
+        split; [exact Hchunk_selected_for_slot |].
+        apply mcp_liveness_broadcast_in.
+        exact Hdst.
+      }
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev) next_id sender
+           (chunk_broadcasts validators (chunks_for_slot s selected) ++
+            broadcast validators vote_msg)
+           new_packets next_id' dst (MMsgChunk chunk)
+           Htag Hchunk_sent)
+        as [chunk_packet [Hchunk_packet_in
+          [Hchunk_src [Hchunk_dst [Hchunk_body Hchunk_sent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           (te_time ev) next_id sender
+           (chunk_broadcasts validators (chunks_for_slot s selected) ++
+            broadcast validators vote_msg)
+           new_packets next_id' chunk_packet Htag Hchunk_packet_in)
+        as Hchunk_sender.
+      assert
+        (Hchunk_packet_event :
+          In chunk_packet (@event_sent_packets McpTimedParamsT ev)).
+      {
+        unfold event_sent_packets.
+        rewrite Hkind.
+        simpl.
+        exact Hchunk_packet_in.
+      }
+      exists chunk, chunk_packet.
+      repeat split; try assumption.
       rewrite Hchunk_body.
       simpl.
       unfold chunk_matches_entry_for_recipient in Hchunk_matches.
