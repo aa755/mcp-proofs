@@ -70443,13 +70443,15 @@ Section McpLivenessProofs.
       now me src msg st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists retained,
+    exists retained (recovery_state : McpLocalStateT),
       active_participating (retained_finalization_slot retained) st = true /\
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_commit_vote valid_fast_commit_certificate retained = true /\
       slot_no = slot_number (retained_finalization_slot retained) /\
-      In (dst, retained_finalization_message retained) sent.
+      In
+        (dst, retained_finalization_recovery_message retained recovery_state)
+        sent.
   Proof.
     destruct_effective_mcp_message src msg;
       simpl; intros Hhandler Hcompleted Hdst.
@@ -70487,8 +70489,9 @@ Section McpLivenessProofs.
              (st':=st') []
              (outputs:=outs) (sent:=sent)
              slot_no Hhandler (ltac:(simpl; tauto)) Hcompleted Hdst)
-          as [retained [Hretained_slot [Hcert_valid [Hslot Hsent]]]].
-        exists retained.
+          as [retained [recovery_state
+            [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+        exists retained, recovery_state.
         repeat split; try assumption.
         rewrite Hretained_slot.
         exact Hactive. }
@@ -70569,8 +70572,9 @@ Section McpLivenessProofs.
                (put_slot_state (vote_message_slot vote) initial_state st)
                (st':=st') initial_sent (sent:=sent) (outputs:=outs)
                slot_no Hhandler Hno_completed Hcompleted Hdst)
-            as [retained [Hretained_slot [Hcert_valid [Hslot Hsent]]]].
-          exists retained.
+            as [retained [recovery_state
+              [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+          exists retained, recovery_state.
           repeat split; try assumption.
           rewrite Hretained_slot.
           exact Hactive.
@@ -70612,8 +70616,9 @@ Section McpLivenessProofs.
                me dst (vote_message_slot vote) initial_outputs initial_state
                (st':=st') initial_sent (sent:=sent) (outputs:=outs)
                slot_no Hhandler Hno_completed Hcompleted Hdst)
-            as [retained [Hretained_slot [Hcert_valid [Hslot Hsent]]]].
-          exists retained.
+            as [retained [recovery_state
+              [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+          exists retained, recovery_state.
           repeat split; try assumption.
           rewrite Hretained_slot.
           exact Hactive.
@@ -70656,8 +70661,9 @@ Section McpLivenessProofs.
              me dst (vote_message_slot vote) initial_outputs initial_state
              (st':=st') initial_sent (sent:=sent) (outputs:=outs)
              slot_no Hhandler Hno_completed Hcompleted Hdst)
-          as [retained [Hretained_slot [Hcert_valid [Hslot Hsent]]]].
-        exists retained.
+          as [retained [recovery_state
+            [Hretained_slot [Hcert_valid [Hslot Hsent]]]]].
+        exists retained, recovery_state.
         repeat split; try assumption.
         rewrite Hretained_slot.
         exact Hactive.
@@ -70779,7 +70785,10 @@ Section McpLivenessProofs.
                (st':=st') (outs:=cert_outputs) (sent:=sent) slot_no dst
                Hprocess Hcompleted Hdst)
             as [Hvalid_cert [Hslot Hsent]].
-          exists retained.
+          exists retained,
+            (remember_finalization_certificate retained
+               (put_slot_state
+                  (commit_vote_slot commit_vote) slot_state st)).
           repeat split; try assumption.
         }
         {
@@ -70821,7 +70830,9 @@ Section McpLivenessProofs.
       destruct (active_participating qc_slot st) eqn:Hactive;
         simpl in Hhandler.
       2: { inversion Hhandler; subst; contradiction. }
-      exists (RetainedFastCommitCertificate qc_slot entries cert).
+      exists (RetainedFastCommitCertificate qc_slot entries cert),
+        (remember_finalization_certificate
+           (RetainedFastCommitCertificate qc_slot entries cert) st).
       split; [ simpl; exact Hactive | ].
       eapply mcp_liveness_process_retained_completed_certificate;
         eauto.
@@ -70917,7 +70928,13 @@ Section McpLivenessProofs.
       exists
         (RetainedFallbackCommitCertificate
            (fallback_commit_vote_slot fallback_commit_vote)
-           (fallback_commit_vote_entries fallback_commit_vote) cert).
+           (fallback_commit_vote_entries fallback_commit_vote) cert),
+        (remember_finalization_certificate
+           (RetainedFallbackCommitCertificate
+              (fallback_commit_vote_slot fallback_commit_vote)
+              (fallback_commit_vote_entries fallback_commit_vote) cert)
+           (put_slot_state
+              (fallback_commit_vote_slot fallback_commit_vote) slot_state st)).
       split; [ simpl; exact Hactive | ].
       eapply mcp_liveness_process_retained_completed_certificate;
         eauto.
@@ -70938,8 +70955,46 @@ Section McpLivenessProofs.
       2: { inversion Hhandler; subst; contradiction. }
       exists
         (RetainedFallbackCommitCertificate
-           fallback_qc_slot fallback_entries fallback_cert).
+           fallback_qc_slot fallback_entries fallback_cert),
+        (remember_finalization_certificate
+           (RetainedFallbackCommitCertificate
+              fallback_qc_slot fallback_entries fallback_cert) st).
       split; [ simpl; exact Hactive | ].
+      eapply mcp_liveness_process_retained_completed_certificate;
+        eauto.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized (retained_finalization_slot recovery_cert) st = false /\
+            slot_skipped (retained_finalization_slot recovery_cert) st = false))
+        eqn:Hguard;
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; contradiction. }
+      apply decidable.bool_decide_eq_true_1 in Hguard.
+      destruct Hguard as [Hbundle [_Hnot_finalized _Hnot_skipped]].
+      destruct
+        (active_participating
+           (retained_finalization_slot recovery_cert) st)
+        eqn:Hactive;
+        simpl in Hhandler.
+      2: { inversion Hhandler; subst; contradiction. }
+      set (recovery_state :=
+        remember_finalization_certificate recovery_cert
+          (put_slot_state
+             (retained_finalization_slot recovery_cert)
+             (record_valid_vote_chunks
+                valid_chunk_message false recovery_chunks
+                (get_slot_state
+                   (retained_finalization_slot recovery_cert) st))
+             st)).
+      fold recovery_state in Hhandler.
+      exists recovery_cert, recovery_state.
+      split; [ exact Hactive | ].
       eapply mcp_liveness_process_retained_completed_certificate;
         eauto.
     }
@@ -70966,25 +71021,35 @@ Section McpLivenessProofs.
       now me src msg st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists commit_msg,
+    exists commit_msg retained chunks,
       In (dst, commit_msg) sent /\
       active_participating (mcp_message_slot commit_msg) st = true /\
+      commit_msg = MMsgRecoveryBundle retained chunks /\
       ((exists s entries cert,
-          commit_msg = MMsgFastCommitQC s entries cert) \/
+          retained = RetainedFastCommitCertificate s entries cert) \/
        (exists s entries cert,
-          commit_msg = MMsgFallbackCommitQC s entries cert)).
+          retained = RetainedFallbackCommitCertificate s entries cert)).
   Proof.
     intros Hhandler Hcompleted Hdst.
     destruct
       (@mcp_honest_net_handler_completed_output_retained_certificate
          now me src dst msg st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [Hactive [_Hvalid [_Hslot Hsent]]]].
-    exists (retained_finalization_message retained).
+      as [retained [recovery_state [Hactive [_Hvalid [_Hslot Hsent]]]]].
+    exists
+      (retained_finalization_recovery_message retained recovery_state),
+      retained,
+      (mss_chunks
+         (get_slot_state
+            (retained_finalization_slot retained) recovery_state)).
     split; [ exact Hsent | ].
     split.
     {
       destruct retained; simpl in *; exact Hactive.
+    }
+    split.
+    {
+      reflexivity.
     }
     destruct retained as [s entries cert | s entries cert]; simpl.
     { left; exists s, entries, cert; reflexivity. }

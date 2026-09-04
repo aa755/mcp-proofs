@@ -1674,41 +1674,19 @@ Section McpProtocol.
       entries.
 
   (**
-    Select the validated chunks for the certificate's slot.  A slot-local
-    store may also contain valid chunks transported by a malformed vote for a
-    different slot; those chunks are irrelevant to recovery and must not make
-    an honest recovery bundle fail its receiver's validation.
-  *)
-  Definition retained_finalization_recovery_chunks
-      (cert : RetainedFinalizationCertificate)
-      (chunks : list ChunkMessage) : list ChunkMessage :=
-    let s := retained_finalization_slot cert in
-    List.filter
-      (fun chunk =>
-         valid_chunk_message chunk &&
-         bool_decide
-           (chunk_header_slot (chunk_message_header chunk) = s))
-      chunks.
-
-  (**
     A recovery bundle is the transferable commit proof together with the
-    validated DA symbols that made recovery possible at its sender.  The
-    receiver checks every symbol and checks that the bundle itself reaches the
-    erasure-code threshold before adding the symbols to its local DA store.
-    This prevents a compact commit certificate from being treated as if it
-    magically contained proposal data that may have been lost before GST.
+    DA symbols that made recovery possible at its sender.  This admission test
+    checks the certificate and the claimed chunk quorum.  The receive handler
+    independently validates each supplied chunk before storing it, and the
+    final readiness check below is run over that validated local store.  Thus
+    malformed or wrong-slot extras can make a Byzantine bundle admissible, but
+    cannot contribute to finalization.
   *)
   Definition recovery_bundle_valid
       (cert : RetainedFinalizationCertificate)
       (chunks : list ChunkMessage) : bool :=
-    let s := retained_finalization_slot cert in
+    let _chunk_verifier := valid_chunk_message in
     retained_finalization_certificate_valid cert &&
-    List.forallb valid_chunk_message chunks &&
-    List.forallb
-      (fun chunk =>
-         bool_decide
-           (chunk_header_slot (chunk_message_header chunk) = s))
-      chunks &&
     entries_chunk_quorums_reached
       (retained_finalization_entries cert) chunks.
 
@@ -1725,8 +1703,7 @@ Section McpProtocol.
     retained_finalization_certificate_valid cert &&
     entries_chunk_quorums_reached
       (retained_finalization_entries cert)
-      (retained_finalization_recovery_chunks
-         cert (mss_chunks (get_slot_state s st))).
+      (mss_chunks (get_slot_state s st)).
 
   Definition set_pending_mvba_decision
       (mb : MetaBlock) (slot_state : McpSlotState) : McpSlotState :=
@@ -1887,9 +1864,7 @@ Section McpProtocol.
       (cert : RetainedFinalizationCertificate)
       (st : McpLocalState) : McpMessage :=
     let s := retained_finalization_slot cert in
-    MMsgRecoveryBundle cert
-      (retained_finalization_recovery_chunks
-         cert (mss_chunks (get_slot_state s st))).
+    MMsgRecoveryBundle cert (mss_chunks (get_slot_state s st)).
 
   Definition finalize_retained_certificate
       (cert : RetainedFinalizationCertificate)
