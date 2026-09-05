@@ -325,8 +325,25 @@ Section McpConductorAcsTimedOpen.
         network_delta phase_gap clock_epsilon (replay_slot entry).
   Proof.
     intros [Hopened [Hresolved [Hcertificate [Hlog Hreplay]]]].
+    assert (Hnone :
+      forall certificates (state : McpLocalStateT),
+        finalization_certificate_for (replay_slot entry) certificates = None ->
+        ready_finalization_certificate_for
+          validators sign_fallback_entry sign_commit_entries
+          valid_commit_vote valid_fast_commit_certificate
+          (replay_slot entry) state certificates = None).
+    {
+      induction certificates as [|cert rest IH]; intros state Hmissing;
+        simpl in *; [reflexivity |].
+      destruct (bool_decide (retained_finalization_slot cert = replay_slot entry));
+        simpl in *; [discriminate |].
+      exact (IH state Hmissing).
+    }
     simpl.
-    rewrite Hopened, Hresolved, Hcertificate.
+    unfold honest_open_slot_handler.
+    rewrite Hopened, Hresolved.
+    simpl.
+    rewrite Hnone by exact Hcertificate.
     split.
     {
       rewrite Hlog, Hreplay.
