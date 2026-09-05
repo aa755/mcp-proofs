@@ -2517,7 +2517,11 @@ Section CadencePublicLiveness.
       set
         (slot_state :=
            if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks
+                valid_chunk_message
+                (bool_decide (now <= slot_deadline s))
+                (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks
@@ -2532,6 +2536,7 @@ Section CadencePublicLiveness.
         destruct
           (vote_seen vote (mss_votes (get_slot_state s st))).
         {
+          apply cadence_record_valid_vote_chunks_preserves_harvested_evidence.
           apply Hstate.
         }
         {
@@ -3227,7 +3232,11 @@ Section CadencePublicLiveness.
       set
         (slot_state :=
            if vote_seen incoming_vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks
+                valid_chunk_message
+                (bool_decide (now <= slot_deadline msg_slot))
+                (vote_message_chunks incoming_vote) slot_state0)
            else
              record_vote incoming_vote
                (record_valid_vote_chunks
@@ -3244,6 +3253,7 @@ Section CadencePublicLiveness.
              incoming_vote
              (mss_votes (get_slot_state msg_slot st))).
         {
+          apply cadence_record_valid_vote_chunks_preserves_harvested_evidence.
           apply Hstate.
         }
         {
@@ -10931,7 +10941,11 @@ Section CadencePublicLiveness.
       set
         (slot_state :=
            if vote_seen incoming_vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks
+                valid_chunk_message
+                (bool_decide (now <= slot_deadline msg_slot))
+                (vote_message_chunks incoming_vote) slot_state0)
            else
              record_vote incoming_vote
                (record_valid_vote_chunks
@@ -10943,9 +10957,8 @@ Section CadencePublicLiveness.
       {
         unfold slot_state.
         destruct (vote_seen incoming_vote (mss_votes slot_state0));
-          [reflexivity |].
-        rewrite mcp_liveness_record_vote_preserves_path_vote.
-        apply mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
+          try rewrite mcp_liveness_record_vote_preserves_path_vote;
+          apply mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
       }
       destruct
         (cadence_try_fast_metablock msg_slot (mss_votes slot_state))
@@ -12632,6 +12645,156 @@ Section CadencePublicLiveness.
     rewrite Hsender; exact Hhonest.
   Qed.
 
+
+  Lemma cadence_public_projected_fallback_chunk_before_callback
+      (GST ell conductor_open_lag timer_lag mvba_latency cutoff : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT) (watched_slot : SlotT)
+      (target_trace : list (@timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (callback : @timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (receiver : Validator) (mb : MetaBlockT) (cert : MvbaCert)
+      (proposer dst : Validator) (entry : EntryT)
+      (votes : list SignedEntryT) (root : Root) :
+    initialized_timed_execution source_trace source_net ->
+    CadenceSafetyEnvironment registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    (forall v, node_is_honest v = true ->
+      mcp_reactive_path_chosen_by target_trace target_net v watched_slot cutoff) ->
+    In callback target_trace ->
+    node_is_honest receiver = true ->
+    @event_input
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      receiver (MInputMvbaDecision watched_slot mb cert) callback ->
+    reliable_delivery_deadline GST network_delta cutoff <= te_time callback ->
+    In (proposer, EvidenceFallbackQC entry votes) (metablock_evidence mb) ->
+    fallback_qc_valid validators cadence_validator_sign_fallback_entry
+      entry votes = true ->
+    entry_root entry = Some root ->
+    entry_slot entry = watched_slot ->
+    In dst validators ->
+    exists source_event source_packet chunk,
+      In source_event target_trace /\
+      te_time source_event <= te_time callback /\
+      In source_packet (event_sent_packets source_event) /\
+      node_is_honest (tp_sender source_packet) = true /\
+      tp_dst source_packet = dst /\
+      tp_body source_packet = MMsgChunk chunk /\
+      mcp_message_slot (tp_body source_packet) = watched_slot /\
+      valid_chunk_message chunk = true /\
+      chunk_matches_entry_for_recipient entry dst chunk = true /\
+      reliable_delivery_deadline GST network_delta
+        (tp_sent_at source_packet) <= te_time callback.
+  Proof using Type.
+    intros Hexec Hsafety Henv Hsteps Hchosen Hcallback Hhonest Hinput
+      Hdeadline Hevidence Hqc Hroot Hslot Hdst.
+    destruct (cadence_forall2_projected_step_in_target callback Hsteps Hcallback)
+      as [source_callback [Hsource_callback Hcallback_projects]].
+    assert (Hsource_input :
+      exists now, @event_input CadencePublicTimedParamsT
+        receiver (CInputMvbaDecision now watched_slot mb cert) source_callback).
+    {
+      destruct Hcallback_projects as
+        (prefix & rest
+         & source_before & source_after & target_before & target_after
+         & Htrace & Hprefix & Hsource_step & Htarget_step
+         & Hbefore & Hafter & Hsource_sent_by_time
+         & Htimer_projects & Hschedule_projects
+         & Hmvba_proposals & Hmvba_inputs).
+      exact (proj2 (Hmvba_inputs receiver mb cert Hhonest) Hinput).
+    }
+    destruct Hsource_input as [now Hsource_input].
+    destruct
+      (cadence_public_mvba_positive_chunk_source_by_path_cutoff
+         source_callback receiver now mb cert proposer dst entry votes
+         Hexec Hsafety Henv Hsteps Hchosen Hsource_callback Hsource_input
+         Hevidence Hqc Hroot Hslot Hdst)
+      as [source_event [source_packet [chunk
+        [Hsource_event [Hsource_time [Hsent [Hsender [Hpacket_dst
+          [Hbody [Hvalid [Hmatch Hsent_at]]]]]]]]]]].
+    assert (Hchunk_slot :
+      chunk_header_slot (chunk_message_header chunk) = watched_slot).
+    {
+      unfold chunk_matches_entry_for_recipient in Hmatch.
+      rewrite Hroot in Hmatch.
+      apply bool_decide_eq_true_1 in Hmatch.
+      destruct Hmatch as [_ [Hchunk_slot _]].
+      exact (eq_trans Hchunk_slot Hslot).
+    }
+    destruct (cadence_forall2_projected_step_in_source
+      source_event Hsteps Hsource_event)
+      as [target_event [Htarget_event Hsource_projects]].
+    assert (Hwatched : project_cadence_packet_body watched_slot source_packet <> None).
+    {
+      unfold project_cadence_packet_body.
+      destruct source_packet; cbn in Hbody |- *.
+      rewrite Hbody.
+      unfold mcp_message_for_slot.
+      cbn [mcp_message_slot].
+      rewrite Hchunk_slot, bool_decide_eq_true_2 by reflexivity.
+      discriminate.
+    }
+    destruct (cadence_public_projected_source_sent_packet
+      source_packet Hsource_projects Hsent Hwatched)
+      as [target_packet [Htarget_sent Hpair]].
+    destruct Hpair as
+      [Htarget_sender [_Hsrc [Htarget_dst [Htarget_sent_at
+        [Htarget_body _Hwatched]]]]].
+    assert (Hbody_target : tp_body target_packet = MMsgChunk chunk).
+    {
+      pose proof (eq_trans (eq_sym Htarget_body) Hbody) as Hbody_eq.
+      injection Hbody_eq as Hbody_eq.
+      exact Hbody_eq.
+    }
+    assert (Htarget_time : te_time target_event <= cutoff).
+    {
+      eapply Nat.le_trans; [|exact Hsource_time].
+      apply Nat.eq_le_incl.
+      exact (eq_sym (cadence_projected_step_time Hsource_projects)).
+    }
+    assert (Htarget_packet_time : tp_sent_at target_packet <= cutoff).
+    {
+      eapply Nat.le_trans; [|exact Hsource_time].
+      apply Nat.eq_le_incl.
+      exact (eq_trans Htarget_sent_at Hsent_at).
+    }
+    exists target_event, target_packet, chunk.
+    split; [exact Htarget_event |].
+    split.
+    {
+      eapply Nat.le_trans; [exact Htarget_time |].
+      eapply Nat.le_trans; [|exact Hdeadline].
+      unfold reliable_delivery_deadline.
+      pose proof (Nat.le_max_r GST cutoff).
+      lia.
+    }
+    split; [exact Htarget_sent |].
+    split.
+    { change (tp_sender target_packet = tp_sender source_packet) in Htarget_sender.
+      rewrite Htarget_sender; exact Hsender. }
+    split.
+    { exact (eq_trans Htarget_dst Hpacket_dst). }
+    split; [exact Hbody_target |].
+    split.
+    { rewrite Hbody_target; exact Hchunk_slot. }
+    split; [exact Hvalid |].
+    split; [exact Hmatch |].
+    eapply Nat.le_trans; [|exact Hdeadline].
+    unfold reliable_delivery_deadline.
+    apply Nat.add_le_mono_r.
+    apply Nat.max_le_compat_l.
+    exact Htarget_packet_time.
+  Qed.
 
   (**
     The one-shot Chorus recovery cutoffs fit inside Cadence's public
