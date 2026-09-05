@@ -118,14 +118,8 @@
   - [monad.proofs.consensus.mcp.mcp_conductor_interface] isolates the
     Conductor/log-layer records consumed by Chorus safety and liveness.  These
     records are the low-level Chorus-facing boundary.  The composed Cadence
-    theorem below discharges them from concrete ACS/median Conductor traces
-    and a timed-open replay/full-trace bridge.
-
-  - [monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open] connects local
-    ACS schedule-open outputs to timed Chorus [MInputOpenSlot] events.  It is
-    the current replay bridge between pure Conductor traces and timed MCP
-    executions, and supplies the full-target replay adapters used by the
-    Cadence composition theorem.
+    theorem below discharges them from the executable product handlers and
+    their timed execution.
 
   - [monad.proofs.consensus.mcp.mcp_cadence_protocol] is the first executable
     product model of Cadence as one timed node.  Its local state pairs the
@@ -212,9 +206,9 @@
     the public MCP statement surface with the key-parametric Byzantine handler
     model and concrete validator private-key registry.
 
-  - [monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs] proves the
-    key-parametric public safety, liveness, and correctness statements.  This
-    is the current closed public theorem adapter for the MCP milestone.
+  - [monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs] specializes
+    the standalone safety theorem to the key-parametric model.  The composed
+    correctness theorem is in [mcp_cadence_public_liveness_proofs].
 
   ** Audit And Paper Map
 
@@ -229,14 +223,14 @@
 
   ** Main Names
 
-  Start with [mcp_safety_statement], [mcp_liveness_statement], and
-  [mcp_correctness_statement] for the public Chorus surface.  The key-parametric
-  proved entry points are [mcp_parametric_safety_statement_holds],
-  [mcp_parametric_liveness_statement_holds], and
-  [mcp_parametric_correctness_statement_holds].  For the finite composed
-  Cadence surface, start with
-  [McpParametricCadenceAcsReplayEnvironment] and
-  [mcp_parametric_cadence_properties_from_acs_replay].
+  For composed Cadence, start with [cadence_public_safety_target],
+  [cadence_public_liveness_target], and [cadence_public_correctness_target].
+  Their proofs are [cadence_public_safety_target_holds],
+  [cadence_public_liveness_target_holds], and
+  [cadence_public_correctness_target_holds].  The standalone Chorus interface
+  remains in [mcp_safety_statement] and [mcp_liveness_statement]; the composed
+  proof derives the required protocol facts rather than assuming a replay
+  embedding or recovery availability.
 
   For executable behavior, start with [McpMessage], [McpInput], [McpTimer],
   [McpLocalState], [mcp_net_handler], [mcp_input_handler],
@@ -268,7 +262,6 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
-Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection_proofs.
