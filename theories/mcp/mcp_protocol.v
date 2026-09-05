@@ -1601,20 +1601,6 @@ Section McpProtocol.
         else root_for_proposer me proposer rest
     end.
 
-  Definition entry_for_proposer
-      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
-      (proposer : Validator) : Entry :=
-    mkEntry s proposer (root_for_proposer me proposer chunks).
-
-  Definition signed_entries_for_vote
-      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
-      : list SignedEntry :=
-    List.map
-      (fun proposer =>
-         let entry := entry_for_proposer me s chunks proposer in
-         mkSignedEntry entry me (sign_entry me entry))
-      (slot_proposers s).
-
   Definition chunks_for_vote
       (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
       : list ChunkMessage :=
@@ -1624,6 +1610,23 @@ Section McpProtocol.
            (chunk_message_recipient chunk = me /\
             chunk_header_slot (chunk_message_header chunk) = s))
       chunks.
+
+  Definition entry_for_proposer
+      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
+      (proposer : Validator) : Entry :=
+    (* A positive entry must have its symbol in this vote's outgoing chunks.
+       Valid chunks for another slot must not select this slot's root. *)
+    mkEntry s proposer
+      (root_for_proposer me proposer (chunks_for_vote me s chunks)).
+
+  Definition signed_entries_for_vote
+      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
+      : list SignedEntry :=
+    List.map
+      (fun proposer =>
+         let entry := entry_for_proposer me s chunks proposer in
+         mkSignedEntry entry me (sign_entry me entry))
+      (slot_proposers s).
 
   (**
     A locally stored chunk is one distinct erasure-code symbol for [entry].
@@ -3173,7 +3176,12 @@ Section McpProtocol.
           let already_seen := vote_seen vote (mss_votes slot_state0) in
           let slot_state :=
             if already_seen
-            then slot_state0
+            then
+              (* A replay may preserve signed entries but omit their chunks.
+                 Vote deduplication must not discard later DA evidence. *)
+              record_valid_vote_chunks
+                (bool_decide (now <= slot_deadline s))
+                (vote_message_chunks vote) slot_state0
             else
               record_vote vote
                 (record_valid_vote_chunks
