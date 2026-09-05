@@ -3524,6 +3524,14 @@ Section McpStaleLivenessProofs.
         (Nat.max
            (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) GST)
         callback_deadline s mb ->
+      (forall v,
+        @honest_node Validator node_is_honest v ->
+        mcp_mvba_participating_by_time tr
+          (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) v s) ->
+      (forall v,
+        @honest_node Validator node_is_honest v ->
+        mcp_mvba_valid_proposal_by_time tr
+          (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) v s) ->
       mcp_liveness_recovery_chunk_delivery_witnesses
         tr
         (Nat.max
@@ -3687,7 +3695,8 @@ Section McpStaleLivenessProofs.
          (tr:=tr) (net:=net) (s:=s)
          (receiver:=receiver) (mb:=mb)
          Hexec Hreliable Hwatched Hchunk_causality
-         (Hrecovery mb Hcommon) Hreceiver_honest Hreceiver_in
+         (Hrecovery mb Hcommon Hparticipating Hproposed)
+         Hreceiver_honest Hreceiver_in
          Hquorum
          (fun v Hhonest =>
             Hvalid_commit v s (metablock_entries mb) Hhonest)
