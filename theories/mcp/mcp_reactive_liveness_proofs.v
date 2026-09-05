@@ -14493,7 +14493,7 @@ Section McpReactiveLivenessProofs.
       assert (Hchunk_valid : valid_chunk_message chunk = true).
       {
         pose proof (Hlocal_chunks_valid s) as Hslot_valid.
-        unfold mcp_slot_chunks_valid in Hslot_valid.
+        destruct Hslot_valid as [Hslot_valid _].
         rewrite List.forallb_forall in Hslot_valid.
         exact (Hslot_valid chunk Hchunk_local).
       }
@@ -17928,6 +17928,10 @@ Section McpReactiveLivenessProofs.
       vote_message_slot vote = s /\
       vote_message_voter vote = sender /\
       valid_vote_message sender vote = true /\
+      (forall p outputs new_packets,
+        te_kind ev_delivery =
+          @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+        tp_body p = MMsgVote vote) /\
       mcp_reactive_vote_processing_event
         tr net receiver vote ev_process /\
       te_time ev_process <= cutoff.
@@ -17940,6 +17944,18 @@ Section McpReactiveLivenessProofs.
       (vote & delivered_packet & outputs & new_packets
        & Hslot & Hvoter & Hvalid & Hin_delivery & Hdelivery_kind
        & Hdelivery_dst & Hdelivery_body).
+    assert
+      (Hdelivery_payload :
+        forall p outputs' new_packets',
+          te_kind ev_delivery =
+            @TimedEventDeliver McpTimedParamsT p outputs' new_packets' ->
+          tp_body p = MMsgVote vote).
+    {
+      intros p outputs' new_packets' Hkind.
+      rewrite Hdelivery_kind in Hkind.
+      inversion Hkind; subst p.
+      exact Hdelivery_body.
+    }
     assert
       (Hmember :
         validator_member validators (vote_message_voter vote) = true).
@@ -18005,7 +18021,7 @@ Section McpReactiveLivenessProofs.
                & Hreplay_body & Hreplay_sent_at)]].
       {
         exists vote, ev_delivery.
-        repeat split; try assumption.
+        repeat first [assumption | split].
         unfold mcp_reactive_vote_processing_event.
         exists delivered_packet, outputs, new_packets,
           (tp_src delivered_packet), sent,
@@ -18238,7 +18254,7 @@ Section McpReactiveLivenessProofs.
           }
         }
         exists vote, ev_replay.
-        repeat split; try assumption.
+        repeat first [assumption | split].
         unfold mcp_reactive_vote_processing_event.
         exists replayed_packet, replay_outputs, replay_packets,
           (tp_src delivered_packet), sent,
@@ -18349,7 +18365,7 @@ Section McpReactiveLivenessProofs.
         }
       }
       exists vote, ev_delivery.
-      repeat split; try assumption.
+      repeat first [assumption | split].
       unfold mcp_reactive_vote_processing_event.
       exists delivered_packet, outputs, new_packets,
         (tp_src delivered_packet), sent,
@@ -18846,7 +18862,7 @@ Section McpReactiveLivenessProofs.
          (Hraw_time ev_delivery Hin_raw_events)
          Hreplay_cutoff Hcutoff_end)
       as (vote & ev_process & Hslot & Hvoter & Hvalid
-        & Hprocessed & Hprocess_time).
+        & _Hdelivery_payload & Hprocessed & Hprocess_time).
     destruct IH as [rest_events [Hrest_witness [Hrest_source Hrest_time]]].
     {
       intros other Hother.
