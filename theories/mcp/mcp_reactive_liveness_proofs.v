@@ -2044,7 +2044,12 @@ Section McpReactiveLivenessProofs.
           as slot_state0 eqn:Hslot_state0.
         remember
           (if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks
+                valid_chunk_message
+                (decidable.bool_decide
+                   (now <= slot_deadline (vote_message_slot vote)))
+                (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks
@@ -2065,6 +2070,7 @@ Section McpReactiveLivenessProofs.
           subst slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
           {
+            rewrite mcp_reactive_record_valid_vote_chunks_preserves_buffer.
             subst slot_state0.
             exact Hin.
           }
@@ -7331,7 +7337,11 @@ Section McpReactiveLivenessProofs.
     set
       (slot_state :=
          if vote_seen vote (mss_votes slot_state0)
-         then slot_state0
+         then
+           (record_valid_vote_chunks
+              valid_chunk_message
+              (decidable.bool_decide (now <= slot_deadline s))
+              (vote_message_chunks vote) slot_state0)
          else
            record_vote vote
              (record_valid_vote_chunks
@@ -7344,7 +7354,7 @@ Section McpReactiveLivenessProofs.
       unfold slot_state.
       destruct (vote_seen vote (mss_votes slot_state0)).
       {
-        reflexivity.
+        apply mcp_liveness_record_valid_vote_chunks_preserves_finalized.
       }
       {
         rewrite mcp_liveness_record_vote_preserves_finalized.
@@ -7358,6 +7368,7 @@ Section McpReactiveLivenessProofs.
       unfold slot_state.
       destruct (vote_seen vote (mss_votes slot_state0)).
       {
+        rewrite mcp_reactive_record_valid_vote_chunks_preserves_fast_block_sent.
         exact Hfast_not_sent.
       }
       {
@@ -8379,7 +8390,12 @@ Section McpReactiveLivenessProofs.
           as slot_state0 eqn:Hslot_state0.
         remember
           (if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks
+                valid_chunk_message
+                (decidable.bool_decide
+                   (now <= slot_deadline (vote_message_slot vote)))
+                (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks
@@ -8395,6 +8411,7 @@ Section McpReactiveLivenessProofs.
           subst slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
           {
+            apply mcp_reactive_record_valid_vote_chunks_fast_sent_has_path.
             subst slot_state0.
             exact (Hstate _).
           }
