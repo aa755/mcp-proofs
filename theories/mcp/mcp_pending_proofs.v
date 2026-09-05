@@ -1513,7 +1513,12 @@ Section McpPendingProofs.
         set (slot_state0 := get_slot_state (vote_message_slot vote) st).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+               valid_chunk_message
+               (decidable.bool_decide
+                  (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
