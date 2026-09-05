@@ -3880,7 +3880,11 @@ Section CadenceConcreteSafety.
           as slot_state0 eqn:Hslot_state0.
         remember
           (if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks valid_chunk_message
+               (bool_decide
+                 (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks valid_chunk_message
@@ -3894,6 +3898,11 @@ Section CadenceConcreteSafety.
           subst slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
           {
+            apply cadence_record_valid_vote_chunks_signatures_safe.
+            {
+              apply cadence_vote_message_chunks_signatures_safe.
+              exact Hmsg.
+            }
             subst slot_state0.
             apply cadence_get_slot_state_signatures_safe.
             exact Hsafe.
@@ -8402,7 +8411,11 @@ Section CadenceConcreteSafety.
           as slot_state0 eqn:Hslot_state0.
         remember
           (if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks valid_chunk_message
+               (bool_decide
+                 (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks valid_chunk_message
@@ -8416,6 +8429,11 @@ Section CadenceConcreteSafety.
           subst slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
           {
+            apply cadence_record_valid_vote_chunks_signatures_safe.
+            {
+              apply cadence_vote_message_chunks_signatures_safe.
+              exact Hmsg.
+            }
             subst slot_state0.
             apply cadence_get_slot_state_signatures_safe.
             exact Hstate.
@@ -9551,7 +9569,11 @@ Section CadenceConcreteSafety.
           as slot_state0.
         remember
           (if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks valid_chunk_message
+               (bool_decide
+                 (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks valid_chunk_message
@@ -14087,7 +14109,11 @@ Section CadenceConcreteSafety.
           as slot_state0 eqn:Hslot_state0.
         remember
           (if vote_seen vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks valid_chunk_message
+               (bool_decide
+                 (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
            else
              record_vote vote
                (record_valid_vote_chunks valid_chunk_message
@@ -14101,6 +14127,11 @@ Section CadenceConcreteSafety.
           subst slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
           {
+            apply cadence_record_valid_vote_chunks_signatures_safe.
+            {
+              apply cadence_vote_message_chunks_signatures_safe.
+              exact Hmsg.
+            }
             subst slot_state0.
             apply cadence_get_slot_state_signatures_safe.
             exact Hsafe.
@@ -19085,7 +19116,10 @@ Section CadenceConcreteSafety.
             bool_decide (now <= slot_deadline (vote_message_slot vote))).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+              valid_chunk_message eligible_for_vote
+              (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
@@ -19099,9 +19133,7 @@ Section CadenceConcreteSafety.
         {
           unfold slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
-          {
-            reflexivity.
-          }
+          { apply cadence_record_valid_vote_chunks_path_vote. }
           rewrite cadence_record_vote_path_vote.
           apply cadence_record_valid_vote_chunks_path_vote.
         }
@@ -21470,7 +21502,9 @@ Section CadenceConcreteSafety.
             (now <= slot_deadline (vote_message_slot incoming_vote))).
       set (slot_state :=
         if vote_seen incoming_vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks valid_chunk_message eligible_for_vote
+            (vote_message_chunks incoming_vote) slot_state0)
         else
           record_vote incoming_vote
             (record_valid_vote_chunks valid_chunk_message eligible_for_vote
@@ -21484,9 +21518,7 @@ Section CadenceConcreteSafety.
       {
         unfold slot_state.
         destruct (vote_seen incoming_vote (mss_votes slot_state0)).
-        {
-          reflexivity.
-        }
+        { apply cadence_record_valid_vote_chunks_path_vote. }
         rewrite cadence_record_vote_path_vote.
         apply cadence_record_valid_vote_chunks_path_vote.
       }
@@ -22229,7 +22261,9 @@ Section CadenceConcreteSafety.
             (now <= slot_deadline (vote_message_slot incoming_vote))).
       set (slot_state :=
         if vote_seen incoming_vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks valid_chunk_message eligible_for_vote
+            (vote_message_chunks incoming_vote) slot_state0)
         else
           record_vote incoming_vote
             (record_valid_vote_chunks valid_chunk_message eligible_for_vote
@@ -25507,7 +25541,9 @@ Section CadenceConcreteSafety.
           bool_decide (now <= slot_deadline (vote_message_slot vote))).
       set (slot_state :=
         if vote_seen vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks valid_chunk_message eligible_for_vote
+            (vote_message_chunks vote) slot_state0)
         else
           record_vote vote
             (record_valid_vote_chunks valid_chunk_message eligible_for_vote
@@ -28020,7 +28056,11 @@ Section CadenceConcreteSafety.
         set (slot_state0 := get_slot_state (vote_message_slot vote) st).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks valid_chunk_message
+              (bool_decide
+                (now <= slot_deadline (vote_message_slot vote)))
+              (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks valid_chunk_message
@@ -28034,7 +28074,7 @@ Section CadenceConcreteSafety.
         {
           unfold slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
-          { reflexivity. }
+          { apply cadence_record_valid_vote_chunks_own_vote_preserved. }
           rewrite cadence_record_vote_own_vote_preserved.
           apply cadence_record_valid_vote_chunks_own_vote_preserved.
         }
@@ -30247,7 +30287,11 @@ Section CadenceConcreteSafety.
         set (slot_state0 := get_slot_state (vote_message_slot vote) st).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks valid_chunk_message
+              (bool_decide
+                (now <= slot_deadline (vote_message_slot vote)))
+              (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks valid_chunk_message
@@ -30261,7 +30305,7 @@ Section CadenceConcreteSafety.
         {
           unfold slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
-          { reflexivity. }
+          { apply cadence_record_valid_vote_chunks_own_vote_preserved. }
           rewrite cadence_record_vote_own_vote_preserved.
           apply cadence_record_valid_vote_chunks_own_vote_preserved.
         }
@@ -30276,10 +30320,9 @@ Section CadenceConcreteSafety.
             (vote_seen vote
               (mss_votes
                 (get_slot_state (vote_message_slot vote) st)));
-            [reflexivity |].
-          rewrite cadence_record_vote_vote_chunks_preserved.
-          apply cadence_record_valid_vote_chunks_vote_chunks_frozen.
-          exact Hsent.
+            try rewrite cadence_record_vote_vote_chunks_preserved;
+            apply cadence_record_valid_vote_chunks_vote_chunks_frozen;
+            exact Hsent.
         }
         destruct
           (cadence_try_fast_metablock
@@ -32308,7 +32351,12 @@ Section CadenceConcreteSafety.
         set (slot_state0 := get_slot_state (vote_message_slot incoming_vote) st).
         set (slot_state :=
           if vote_seen incoming_vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks valid_chunk_message
+              (bool_decide
+                (now <= slot_deadline
+                  (vote_message_slot incoming_vote)))
+              (vote_message_chunks incoming_vote) slot_state0)
           else
             record_vote incoming_vote
               (record_valid_vote_chunks valid_chunk_message
@@ -32323,7 +32371,7 @@ Section CadenceConcreteSafety.
         {
           unfold slot_state.
           destruct (vote_seen incoming_vote (mss_votes slot_state0)).
-          { reflexivity. }
+          { apply cadence_record_valid_vote_chunks_own_vote_preserved. }
           rewrite cadence_record_vote_own_vote_preserved.
           apply cadence_record_valid_vote_chunks_own_vote_preserved.
         }
@@ -36897,7 +36945,11 @@ Section CadenceConcreteSafety.
       set (slot_state0 := get_slot_state (vote_message_slot incoming_vote) st).
       set (slot_state :=
         if vote_seen incoming_vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks valid_chunk_message
+            (bool_decide
+              (now <= slot_deadline (vote_message_slot incoming_vote)))
+            (vote_message_chunks incoming_vote) slot_state0)
         else
           record_vote incoming_vote
             (record_valid_vote_chunks valid_chunk_message
@@ -36913,7 +36965,7 @@ Section CadenceConcreteSafety.
       {
         unfold slot_state.
         destruct (vote_seen incoming_vote (mss_votes slot_state0)).
-        { reflexivity. }
+        { apply cadence_record_valid_vote_chunks_pending_mvba_decision. }
         rewrite cadence_record_vote_pending_mvba_decision.
         apply cadence_record_valid_vote_chunks_pending_mvba_decision.
       }
@@ -38031,7 +38083,11 @@ Section CadenceConcreteSafety.
         set
           (slot_state :=
             if vote_seen vote (mss_votes slot_state0)
-            then slot_state0
+            then
+              (record_valid_vote_chunks valid_chunk_message
+                (bool_decide
+                  (now <= slot_deadline (vote_message_slot vote)))
+                (vote_message_chunks vote) slot_state0)
             else
               record_vote vote
                 (record_valid_vote_chunks valid_chunk_message
@@ -38047,7 +38103,7 @@ Section CadenceConcreteSafety.
         {
           unfold slot_state.
           destruct (vote_seen vote (mss_votes slot_state0)).
-          { reflexivity. }
+          { apply cadence_record_valid_vote_chunks_pending_mvba_decision. }
           rewrite cadence_record_vote_pending_mvba_decision.
           apply cadence_record_valid_vote_chunks_pending_mvba_decision.
         }
@@ -43138,7 +43194,12 @@ Section CadenceConcreteSafety.
           in Hhandler.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+              valid_chunk_message
+              (bool_decide
+                (now <= slot_deadline (vote_message_slot vote))%nat)
+              (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
@@ -45230,7 +45291,12 @@ Section CadenceConcreteSafety.
           in Hhandler.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+              valid_chunk_message
+              (bool_decide
+                (now <= slot_deadline (vote_message_slot vote))%nat)
+              (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
