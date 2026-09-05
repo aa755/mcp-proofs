@@ -19094,6 +19094,146 @@ Section McpReactiveLivenessProofs.
     remaining prefix.  Consequently all callers reason about one concrete
     receiver state rather than unrelated existential execution witnesses.
   *)
+  Import decidable.
+
+  Lemma mcp_reactive_record_vote_chunks_contains_valid_chunk
+      (eligible : bool) (chunks : list ChunkMessageT) (chunk : ChunkMessageT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    In chunk chunks ->
+    valid_chunk_message chunk = true ->
+    In chunk
+      (mss_chunks (record_valid_vote_chunks valid_chunk_message eligible chunks st)).
+  Proof.
+    revert st.
+    induction chunks as [|head rest IH]; intros st Hin Hvalid.
+    { contradiction. }
+    destruct Hin as [Heq | Hin].
+    {
+      subst head; cbn [record_valid_vote_chunks]; rewrite Hvalid.
+      eapply mcp_liveness_record_valid_vote_chunks_preserves_chunks.
+      apply mcp_liveness_record_chunk_contains.
+    }
+    cbn [record_valid_vote_chunks].
+    destruct (valid_chunk_message head); apply IH; assumption.
+  Qed.
+
+  (** Vote deduplication does not discard valid chunks in an accepted message.
+      This holds for direct delivery and for the original handler invoked by
+      buffered replay. *)
+  Lemma mcp_reactive_honest_vote_handler_records_valid_chunk
+      (now : LocalTime) (me src : Validator) (vote : VoteMessageT)
+      (chunk : ChunkMessageT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    honest_net_handler
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share recover_proposals
+      fallback_decoded_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgVote vote) st = (outputs, st', sent) ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    active_participating (vote_message_slot vote) st = true ->
+    In chunk (vote_message_chunks vote) ->
+    valid_chunk_message chunk = true ->
+    In chunk (mss_chunks (get_slot_state (vote_message_slot vote) st')).
+  Proof using All.
+    intros Hhandler Hmember Hvalid Hactive Hin Hchunk_valid.
+    change
+      (honest_protocol_message_handler
+        validators phase_gap fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof decrypt_share recover_proposals
+        fallback_decoded_root sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+        valid_fallback_vote valid_mvba_input try_fast_metablock
+        try_fast_commit_certificate try_fallback_metablock
+        now me src (MMsgVote vote) st = (outputs, st', sent)) in Hhandler.
+    cbn [honest_protocol_message_handler] in Hhandler.
+    rewrite bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    set (s := vote_message_slot vote) in *.
+    set (slot_state0 := get_slot_state s st) in *.
+    set (slot_state :=
+      if vote_seen vote (mss_votes slot_state0)
+      then record_valid_vote_chunks valid_chunk_message
+        (bool_decide (now <= slot_deadline s)) (vote_message_chunks vote) slot_state0
+      else record_vote vote (record_valid_vote_chunks valid_chunk_message
+        (bool_decide (now <= slot_deadline s)) (vote_message_chunks vote) slot_state0))
+      in Hhandler.
+    assert (Hstored : In chunk (mss_chunks slot_state)).
+    {
+      subst slot_state.
+      destruct (vote_seen vote (mss_votes slot_state0)).
+      { eapply mcp_reactive_record_vote_chunks_contains_valid_chunk; eauto. }
+      rewrite mcp_liveness_record_vote_preserves_chunks.
+      eapply mcp_reactive_record_vote_chunks_contains_valid_chunk; eauto.
+    }
+    assert (Hphase :
+      forall (phase_outputs : list McpOutputT) (phase_state : McpLocalStateT)
+        (phase_sent : list (Validator * McpMessageT)),
+        slot_phase_step
+          validators phase_gap fallback_reencoded_chunk
+          fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+          sign_entry sign_fallback_entry sign_fallback_slot
+          valid_fast_metablock valid_mvba_input try_fallback_metablock
+          me now s (put_slot_state s slot_state st) =
+          (phase_outputs, phase_state, phase_sent) ->
+        In chunk (mss_chunks (get_slot_state s phase_state))).
+    {
+      intros phase_outputs phase_state phase_sent Hstep.
+      eapply mcp_liveness_slot_phase_preserves_local_chunks.
+      { exact Hstep. }
+      rewrite mcp_liveness_get_put_slot_state_eq; exact Hstored.
+    }
+    destruct (try_fast_metablock s (mss_votes slot_state)) as [mb |] eqn:Hfast.
+    {
+      destruct (bool_decide
+        (metablock_for_slot s mb = true /\ valid_fast_metablock mb = true)).
+      {
+        destruct (process_fast_metablock_and_due_mvba
+          validators phase_gap decrypt_share recover_proposals sign_commit_entries
+          valid_fast_metablock valid_commit_vote valid_mvba_input
+          try_fallback_metablock me now s mb slot_state)
+          as [[slot_after initial_outputs] initial_sent] eqn:Hprocess.
+        eapply mcp_liveness_continue_preserves_local_chunks.
+        { exact Hhandler. }
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        assert (Hsame : mss_chunks slot_after = mss_chunks slot_state).
+        { eapply mcp_liveness_process_fast_and_due_mvba_preserves_chunks;
+            exact Hprocess. }
+        rewrite Hsame.
+        exact Hstored.
+      }
+      {
+        destruct (slot_phase_step
+          validators phase_gap fallback_reencoded_chunk
+          fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+          sign_entry sign_fallback_entry sign_fallback_slot
+          valid_fast_metablock valid_mvba_input try_fallback_metablock
+          me now s (put_slot_state s slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hstep.
+        eapply mcp_liveness_continue_preserves_local_chunks.
+        { exact Hhandler. }
+        eapply Hphase; reflexivity.
+      }
+    }
+    {
+      destruct (slot_phase_step
+        validators phase_gap fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input try_fallback_metablock
+        me now s (put_slot_state s slot_state st))
+        as [[phase_outputs phase_state] phase_sent] eqn:Hstep.
+      eapply mcp_liveness_continue_preserves_local_chunks.
+      { exact Hhandler. }
+      eapply Hphase; reflexivity.
+    }
+  Qed.
+
   Lemma mcp_reactive_processing_vote_seen_in_later_prestate
       (tr : list McpEventT) (net : McpNetworkT)
       (receiver : Validator) (vote : VoteMessageT)
@@ -19125,7 +19265,11 @@ Section McpReactiveLivenessProofs.
     validator_member validators (vote_message_voter vote) = true ->
     valid_vote_message (vote_message_voter vote) vote = true ->
     vote_seen vote
-      (mss_votes (get_slot_state (vote_message_slot vote) st_later)) = true.
+      (mss_votes (get_slot_state (vote_message_slot vote) st_later)) = true /\
+    forall chunk,
+      In chunk (vote_message_chunks vote) ->
+      valid_chunk_message chunk = true ->
+      In chunk (mss_chunks (get_slot_state (vote_message_slot vote) st_later)).
   Proof using All.
     intros Hhonest Hprocess Htr_later Hprefix_later Hstep_later
       Hsuffix_later Hstate_later Hprocess_before Hopenings_scheduled
@@ -19386,7 +19530,27 @@ Section McpReactiveLivenessProofs.
         }
       }
       inversion Hstates; subst st_before_later'.
-      exact Hseen_later.
+      split; [exact Hseen_later |].
+      intros chunk Hchunk_in Hchunk_valid.
+      assert (Hchunk_after :
+        In chunk
+          (mss_chunks (get_slot_state (vote_message_slot vote) st_after_process))).
+      {
+        eapply mcp_reactive_honest_vote_handler_records_valid_chunk; eauto.
+      }
+      assert (Hchunk_transport :
+        exists st_later',
+          tn_state net_before_later receiver = McpHonestState st_later' /\
+          mcp_local_chunks_incl st_after_process st_later').
+      {
+        eapply mcp_liveness_timed_step_star_local_chunks_incl.
+        { exact Hbetween. }
+        rewrite <- Hdst; exact Hstate_after_process.
+      }
+      destruct Hchunk_transport as [st_later' [Hstate_later' Hchunks]].
+      rewrite Hstate_later in Hstate_later'.
+      inversion Hstate_later'; subst st_later'.
+      exact (Hchunks (vote_message_slot vote) chunk Hchunk_after).
     }
     {
       destruct
@@ -19478,7 +19642,27 @@ Section McpReactiveLivenessProofs.
         }
       }
       inversion Hstates; subst st_before_later'.
-      exact Hseen_later.
+      split; [exact Hseen_later |].
+      intros chunk Hchunk_in Hchunk_valid.
+      assert (Hchunk_after :
+        In chunk
+          (mss_chunks (get_slot_state (vote_message_slot vote) st_after_process))).
+      {
+        eapply mcp_reactive_honest_vote_handler_records_valid_chunk; eauto.
+      }
+      assert (Hchunk_transport :
+        exists st_later',
+          tn_state net_before_later receiver = McpHonestState st_later' /\
+          mcp_local_chunks_incl st_after_process st_later').
+      {
+        eapply mcp_liveness_timed_step_star_local_chunks_incl.
+        { exact Hbetween. }
+        rewrite <- Hdst; exact Hstate_after_process.
+      }
+      destruct Hchunk_transport as [st_later' [Hstate_later' Hchunks]].
+      rewrite Hstate_later in Hstate_later'.
+      inversion Hstate_later'; subst st_later'.
+      exact (Hchunks (vote_message_slot vote) chunk Hchunk_after).
     }
   Qed.
 
@@ -19970,6 +20154,7 @@ Section McpReactiveLivenessProofs.
                    (get_slot_state
                       (vote_message_slot vote) st_before)) = true).
           {
+            eapply proj1.
             eapply mcp_reactive_processing_vote_seen_in_later_prestate.
             {
               exact Hreceiver_honest.
@@ -20313,6 +20498,7 @@ Section McpReactiveLivenessProofs.
                    (get_slot_state
                       (vote_message_slot vote) st_before_timer)) = true).
           {
+            eapply proj1.
             eapply mcp_reactive_processing_vote_seen_in_later_prestate.
             {
               exact Hsender_honest.
@@ -22143,6 +22329,7 @@ Section McpReactiveLivenessProofs.
                    (get_slot_state
                       (vote_message_slot vote) st_before_timer)) = true).
           {
+            eapply proj1.
             eapply mcp_reactive_processing_vote_seen_in_later_prestate.
             {
               exact Hsender_honest.
