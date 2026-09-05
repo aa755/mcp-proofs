@@ -4287,7 +4287,10 @@ Section McpCadenceChorusProjectionProofs.
            (mss_votes (get_slot_state watched_slot source)))
         eqn:Hseen.
       {
-        set (slot_state := get_slot_state watched_slot source).
+        set (slot_state :=
+          record_valid_vote_chunks valid_chunk_message
+            (bool_decide (now <= slot_deadline watched_slot))
+            (vote_message_chunks vote) (get_slot_state watched_slot source)).
         fold slot_state in Hsource, Htarget.
         destruct
           (try_fast_metablock watched_slot (mss_votes slot_state))
@@ -13173,6 +13176,12 @@ Section McpCadenceChorusProjectionProofs.
              (mss_votes
                 (get_slot_state (vote_message_slot vote) source))).
         all:
+          set (vote_chunk_state :=
+            record_valid_vote_chunks valid_chunk_message
+              (bool_decide (now <= slot_deadline (vote_message_slot vote)))
+              (vote_message_chunks vote)
+              (get_slot_state (vote_message_slot vote) source)) in *.
+        all:
           match type of Hhandler with
           | context[try_fast_metablock ?s ?votes] =>
               destruct (try_fast_metablock s votes)
@@ -13188,7 +13197,7 @@ Section McpCadenceChorusProjectionProofs.
                   sign_commit_entries valid_fast_metablock valid_commit_vote
                   valid_mvba_input try_fallback_metablock
                   me now (vote_message_slot vote) fast_mb
-                  (get_slot_state (vote_message_slot vote) source))
+                  vote_chunk_state)
                as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
              eapply continue_after_chunk_progress_messages_for_slot.
              ++ eapply process_fast_metablock_and_due_mvba_messages_for_slot.
@@ -13207,7 +13216,7 @@ Section McpCadenceChorusProjectionProofs.
                   me now (vote_message_slot vote)
                   (put_slot_state
                      (vote_message_slot vote)
-                     (get_slot_state (vote_message_slot vote) source)
+                     vote_chunk_state
                      source))
                as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
              eapply continue_after_chunk_progress_messages_for_slot.
@@ -13226,7 +13235,7 @@ Section McpCadenceChorusProjectionProofs.
                me now (vote_message_slot vote)
                (put_slot_state
                   (vote_message_slot vote)
-                  (get_slot_state (vote_message_slot vote) source)
+                  vote_chunk_state
                   source))
             as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
           eapply continue_after_chunk_progress_messages_for_slot.
@@ -13239,17 +13248,13 @@ Section McpCadenceChorusProjectionProofs.
                 valid_fast_metablock fast_mb = true)).
           -- destruct
                (process_fast_metablock_and_due_mvba
+                  (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
                   validators phase_gap decrypt_share recover_proposals
                   sign_commit_entries valid_fast_metablock valid_commit_vote
                   valid_mvba_input try_fallback_metablock
                   me now (vote_message_slot vote) fast_mb
                   (record_vote vote
-                     (record_valid_vote_chunks
-                        valid_chunk_message
-                        (bool_decide
-                           (now <= slot_deadline (vote_message_slot vote)))
-                        (vote_message_chunks vote)
-                        (get_slot_state (vote_message_slot vote) source))))
+                     vote_chunk_state))
                as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
              eapply continue_after_chunk_progress_messages_for_slot.
              ++ eapply process_fast_metablock_and_due_mvba_messages_for_slot.
@@ -13269,12 +13274,7 @@ Section McpCadenceChorusProjectionProofs.
                   (put_slot_state
                      (vote_message_slot vote)
                      (record_vote vote
-                        (record_valid_vote_chunks
-                           valid_chunk_message
-                           (bool_decide
-                              (now <= slot_deadline (vote_message_slot vote)))
-                           (vote_message_chunks vote)
-                           (get_slot_state (vote_message_slot vote) source)))
+                        vote_chunk_state)
                      source))
                as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
              eapply continue_after_chunk_progress_messages_for_slot.
@@ -13294,12 +13294,7 @@ Section McpCadenceChorusProjectionProofs.
                (put_slot_state
                   (vote_message_slot vote)
                   (record_vote vote
-                     (record_valid_vote_chunks
-                        valid_chunk_message
-                        (bool_decide
-                           (now <= slot_deadline (vote_message_slot vote)))
-                        (vote_message_chunks vote)
-                        (get_slot_state (vote_message_slot vote) source)))
+                     vote_chunk_state)
                   source))
             as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
           eapply continue_after_chunk_progress_messages_for_slot.
@@ -13800,6 +13795,12 @@ Section McpCadenceChorusProjectionProofs.
              (mss_votes
                 (get_slot_state (vote_message_slot vote) source))).
         all:
+          set (vote_chunk_state :=
+            record_valid_vote_chunks valid_chunk_message
+              (bool_decide (now <= slot_deadline (vote_message_slot vote)))
+              (vote_message_chunks vote)
+              (get_slot_state (vote_message_slot vote) source)) in *.
+        all:
           match type of Hhandler with
           | context[try_fast_metablock ?message_slot ?votes] =>
               destruct (try_fast_metablock message_slot votes)
@@ -13815,7 +13816,7 @@ Section McpCadenceChorusProjectionProofs.
                   sign_commit_entries valid_fast_metablock valid_commit_vote
                   valid_mvba_input try_fallback_metablock
                   me now (vote_message_slot vote) fast_mb
-                  (get_slot_state (vote_message_slot vote) source))
+                  vote_chunk_state)
                as [[fast_state fast_outputs] fast_sent].
              eapply
                (cadence_continue_after_chunk_progress_other_projects
@@ -13841,7 +13842,7 @@ Section McpCadenceChorusProjectionProofs.
                   me now (vote_message_slot vote)
                   (put_slot_state
                      (vote_message_slot vote)
-                     (get_slot_state (vote_message_slot vote) source)
+                     vote_chunk_state
                      source))
                as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
              eapply
@@ -13856,7 +13857,7 @@ Section McpCadenceChorusProjectionProofs.
                      (source:=
                         put_slot_state
                           (vote_message_slot vote)
-                          (get_slot_state (vote_message_slot vote) source)
+                          vote_chunk_state
                           source)
                      (target:=target)
                      (source':=phase_state)
@@ -13879,7 +13880,7 @@ Section McpCadenceChorusProjectionProofs.
                me now (vote_message_slot vote)
                (put_slot_state
                   (vote_message_slot vote)
-                  (get_slot_state (vote_message_slot vote) source)
+                  vote_chunk_state
                   source))
             as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
           eapply
@@ -13894,7 +13895,7 @@ Section McpCadenceChorusProjectionProofs.
                   (source:=
                      put_slot_state
                        (vote_message_slot vote)
-                       (get_slot_state (vote_message_slot vote) source)
+                       vote_chunk_state
                        source)
                   (target:=target)
                   (source':=phase_state)
@@ -13911,17 +13912,13 @@ Section McpCadenceChorusProjectionProofs.
                 valid_fast_metablock fast_mb = true)).
           -- destruct
                (process_fast_metablock_and_due_mvba
+                  (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
                   validators phase_gap decrypt_share recover_proposals
                   sign_commit_entries valid_fast_metablock valid_commit_vote
                   valid_mvba_input try_fallback_metablock
                   me now (vote_message_slot vote) fast_mb
                   (record_vote vote
-                     (record_valid_vote_chunks
-                        valid_chunk_message
-                        (bool_decide
-                           (now <= slot_deadline (vote_message_slot vote)))
-                        (vote_message_chunks vote)
-                        (get_slot_state (vote_message_slot vote) source))))
+                     vote_chunk_state))
                as [[fast_state fast_outputs] fast_sent].
              eapply
                (cadence_continue_after_chunk_progress_other_projects
@@ -13948,12 +13945,7 @@ Section McpCadenceChorusProjectionProofs.
                   (put_slot_state
                      (vote_message_slot vote)
                      (record_vote vote
-                        (record_valid_vote_chunks
-                           valid_chunk_message
-                           (bool_decide
-                              (now <= slot_deadline (vote_message_slot vote)))
-                           (vote_message_chunks vote)
-                           (get_slot_state (vote_message_slot vote) source)))
+                        vote_chunk_state)
                      source))
                as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
              eapply
@@ -14000,12 +13992,7 @@ Section McpCadenceChorusProjectionProofs.
                (put_slot_state
                   (vote_message_slot vote)
                   (record_vote vote
-                     (record_valid_vote_chunks
-                        valid_chunk_message
-                        (bool_decide
-                           (now <= slot_deadline (vote_message_slot vote)))
-                        (vote_message_chunks vote)
-                        (get_slot_state (vote_message_slot vote) source)))
+                     vote_chunk_state)
                   source))
             as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
           eapply
@@ -14021,12 +14008,7 @@ Section McpCadenceChorusProjectionProofs.
                      put_slot_state
                        (vote_message_slot vote)
                        (record_vote vote
-                          (record_valid_vote_chunks
-                             valid_chunk_message
-                             (bool_decide
-                                (now <= slot_deadline (vote_message_slot vote)))
-                             (vote_message_chunks vote)
-                             (get_slot_state (vote_message_slot vote) source)))
+                          vote_chunk_state)
                        source)
                   (target:=target)
                   (source':=phase_state)
