@@ -189,10 +189,35 @@
     finalization outputs across EVERY admissible continuation of that prefix.
     This strengthens path exclusion to a fixed proposal vector; the witness
     does not depend on which continuation is chosen.
-    The threshold counts justified protocol-origin share releases, not all
-    information an adversary can learn. A cryptographic adversarial-view
-    model and reduction to threshold-encryption security are still needed to
-    turn this result into the paper's computational hiding claim.
+    This helper counts justified protocol-origin share releases. The following
+    files derive that provenance from the adversary's actual share exposure.
+
+  - [monad.proofs.consensus.mcp.mcp_share_support] proves that honest handlers
+    only copy existing share fields or release their own shares in commit
+    votes. It inspects certificates, recovery bundles, and buffered messages,
+    including fields that the verifier would reject. Its generic
+    [timed_execution_support] lifts handler preservation to timed executions.
+
+  - [monad.proofs.consensus.mcp.mcp_cadence_share_parametricity] gives Byzantine
+    code opaque shares as well as opaque signing keys and signatures. The code
+    can retain received shares and obtain every colluding validator's own
+    slot shares. [cadence_compile_share_handlers] embeds its persistent share
+    memory in the existing node interface without exposing the memory codec
+    to that code. Relational parametricity yields share preservation and the
+    signature-parametricity contract used by the existing safety proofs.
+
+  - [monad.proofs.consensus.mcp.mcp_cadence_share_exposure_proofs] proves
+    [cadence_before_fixation_share_bound]: before one entry vector constrains
+    all admissible continuations, the adversary has fewer than [2f+1] distinct canonical slot
+    shares. The observer sees every sent packet, including packets never
+    delivered, Byzantine memory, and all colluding validators' own shares.
+    Its deductions may reconstruct further same-slot shares after a threshold.
+    [cadence_derived_threshold_fixes_finalizations] proves one vector constrains
+    every admissible continuation once that threshold is available. These
+    results use explicit primitive share binding and source-code parametricity,
+    not an assumed protocol no-leak invariant; no clock or delivery bound is
+    needed. A probabilistic reduction from plaintext knowledge to share
+    exposure remains outside these deterministic theorems.
 
   - [monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs] proves
     [cadence_public_liveness_target_holds] and the combined
@@ -282,6 +307,9 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_share_support.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_share_parametricity.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_share_exposure_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.

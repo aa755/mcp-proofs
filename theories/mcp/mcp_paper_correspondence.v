@@ -21,6 +21,7 @@
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_share_exposure_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
@@ -169,13 +170,24 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
   equality of the actual honest finalization outputs. Neither theorem assumes
   that a commit quorum or a finalization already exists in the prefix.
 
-  These are deterministic fixation results, not a completed hiding proof.
-  The share-release predicate does not characterize arbitrary adversarial
-  knowledge. In particular, the current Byzantine-handler parametricity
-  abstracts private keys and signatures, not proposal payloads or decryption
-  shares. There is no probabilistic game or reduction connecting protocol
-  observations to the TIBE primitive's secrecy. That connection must still be
-  proved; it is not supplied merely by naming TIBE as an external library.
+  [cadence_observer_share_has_release] now derives that release provenance
+  from raw shares in every emitted packet and Byzantine memory, including
+  malformed certificates and recovery bundles. The source Byzantine handlers
+  abstract shares, private keys, and signatures; they can retain shares and
+  obtain all colluding validators' own shares. Their compiler preserves the
+  existing handler interface. Honest share preservation is proved from code,
+  not assumed as a trace property.
+
+  [cadence_before_fixation_share_bound] proves fewer than [2f+1] distinct
+  canonical shares are derivable before fixation, even granting same-slot
+  share reconstruction after a threshold. The explicit primitive binding
+  assumption says a canonical share identifies its validator and encryption
+  slot. [cadence_derived_threshold_fixes_finalizations] then connects the
+  observed threshold to one fixed vector across all admissible continuations.
+  These are symbolic share-exposure and fixation results, not a completed
+  computational hiding proof: there is no probabilistic game or reduction
+  connecting plaintext knowledge to the TIBE primitive's secrecy. That
+  connection is not supplied merely by naming TIBE as an external library.
   Censorship resistance is also not yet claimed. The theorems quantify over
   finite observations of executable distributed traces. ACS and MVBA retain
   their third-party module contracts.
