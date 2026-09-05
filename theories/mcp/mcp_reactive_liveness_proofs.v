@@ -15706,8 +15706,25 @@ Section McpReactiveLivenessProofs.
           split; [ exact Hrecipients_quorum | ].
           intros recipient Hrecipient.
           destruct (Hrecipients recipient Hrecipient) as
-            [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+            [Hrecipient_member Hchunk_presence].
           split; [ exact Hrecipient_member | ].
+          destruct Hchunk_presence as
+            [Hearly | [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+          {
+            unfold mcp_liveness_recovery_chunk_present in Hearly.
+            rewrite Hentry_slot, Hmb_slot in Hearly.
+            destruct
+              (Hearly Hnot_completed Hnot_skipped
+                 net pre post latest net_before net_after st_before
+                 Htr Hprefix Hstep Hsuffix Hcurrent_state
+                 Hchunk_lower Hlatest_time)
+              as [stored_chunk [Hstored Hmatches]].
+            exists stored_chunk; split; [|exact Hmatches].
+            subst recorded_st.
+            rewrite mcp_liveness_get_put_slot_state_eq.
+            apply mcp_liveness_record_chunk_preserves_chunks.
+            exact Hstored.
+          }
           destruct Hchunk_delivery as
             [chunk_packet [chunk_outputs [chunk_new_packets [delivered_chunk
               Hchunk_delivery]]]].
@@ -15874,8 +15891,21 @@ Section McpReactiveLivenessProofs.
           split; [ exact Hrecipients_quorum | ].
           intros recipient Hrecipient.
           destruct (Hrecipients recipient Hrecipient) as
-            [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+            [Hrecipient_member Hchunk_presence].
           split; [ exact Hrecipient_member | ].
+          destruct Hchunk_presence as
+            [Hearly | [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+          {
+            unfold mcp_liveness_recovery_chunk_present in Hearly.
+            rewrite Hentry_slot, Hmb_slot in Hearly.
+            destruct
+              (Hearly Hnot_completed Hnot_skipped
+                 net pre post latest net_before net_after st_before
+                 Htr Hprefix Hstep Hsuffix Hcurrent_state
+                 Hchunk_lower Hlatest_time)
+              as [stored_chunk [Hstored Hmatches]].
+            exists stored_chunk; split; assumption.
+          }
           destruct Hchunk_delivery as
             [chunk_packet [chunk_outputs [chunk_new_packets [delivered_chunk
               Hchunk_delivery]]]].
@@ -16046,7 +16076,7 @@ Section McpReactiveLivenessProofs.
     destruct (Hopened receiver Hreceiver_honest)
       as [ev_open [Hopen_in [_Hopen_input
         [Hopened_output Hopen_upper]]]].
-    assert (Hopen_before_latest : te_time ev_open < te_time latest).
+    assert (Hcallback_before_latest : callback_start < te_time latest).
     {
       assert (Hsent_before_delivery : tp_sent_at p < te_time latest).
       {
@@ -16061,9 +16091,9 @@ Section McpReactiveLivenessProofs.
           exact Hlatest_kind.
         }
       }
-      unfold mcp_liveness_mvba_proposal_cutoff in Hpacket_sent_lower.
       lia.
     }
+    assert (Hopen_before_latest : te_time ev_open < te_time latest) by lia.
     assert
       (Hlatest_time : te_time latest <= delivery_cutoff).
     {
@@ -16310,10 +16340,21 @@ Section McpReactiveLivenessProofs.
       }
       intros recipient Hrecipient.
       destruct (Hrecipients recipient Hrecipient) as
-        [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
-      split.
+        [Hrecipient_member Hchunk_presence].
+      split; [ exact Hrecipient_member | ].
+      destruct Hchunk_presence as
+        [Hearly | [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
       {
-        exact Hrecipient_member.
+        unfold mcp_liveness_recovery_chunk_present in Hearly.
+        rewrite Hentry_slot, Hmb_slot in Hearly.
+        destruct
+          (Hearly Hnot_completed Hnot_skipped
+             net pre post latest net_before net_after st_before
+             Htr Hprefix Hstep Hsuffix
+             ltac:(destruct Hpacket_dst; exact Hstate_before)
+             Hcallback_before_latest Hlatest_time)
+          as [stored_chunk [Hstored Hmatches]].
+        exists stored_chunk; split; assumption.
       }
       destruct Hchunk_delivery as
         [chunk_packet [chunk_outputs [chunk_new_packets [chunk
@@ -22594,4 +22635,67 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  Import decidable.
+
+  Lemma mcp_reactive_root_for_proposer_chunk
+      (me proposer : Validator) (chunks : list ChunkMessageT) (root : Root) :
+    root_for_proposer me proposer chunks = Some root ->
+    exists chunk,
+      In chunk chunks /\
+      chunk_message_recipient chunk = me /\
+      chunk_header_proposer (chunk_message_header chunk) = proposer /\
+      chunk_header_root (chunk_message_header chunk) = root.
+  Proof.
+    induction chunks as [|chunk rest IH].
+    { discriminate. }
+    cbn [root_for_proposer].
+    case_bool_decide as Hassigned.
+    {
+      intros Hroot; inversion Hroot; subst root.
+      exists chunk; split; [left; reflexivity |].
+      destruct Hassigned; repeat split; assumption.
+    }
+    intros Hroot.
+    destruct (IH Hroot) as [found [Hin Hfacts]].
+    exists found; split; [right; exact Hin | exact Hfacts].
+  Qed.
+
+  (** A positive entry generated by an honest vote is backed by the sender's
+      assigned symbol for that same slot in the vote payload.  Validity of the
+      stored symbol is a separate reachable-state invariant. *)
+  Lemma mcp_reactive_positive_vote_entry_has_assigned_chunk
+      (me : Validator) (s : SlotT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (signed : @SignedEntry Validator Root Sig) (root : Root) :
+    In signed
+      (vote_message_entries (vote_message_for decrypt_share sign_entry me s st)) ->
+    entry_root (signed_entry_entry signed) = Some root ->
+    exists chunk,
+      In chunk
+        (vote_message_chunks (vote_message_for decrypt_share sign_entry me s st)) /\
+      chunk_matches_entry_for_recipient
+        (signed_entry_entry signed) me chunk = true.
+  Proof.
+    cbn [vote_message_for].
+    unfold signed_entries_for_vote.
+    intros Hsigned Hroot.
+    apply List.in_map_iff in Hsigned.
+    destruct Hsigned as [proposer [Hsigned Hproposer]].
+    subst signed.
+    cbn [signed_entry_entry entry_for_proposer entry_root] in Hroot |- *.
+    destruct (mcp_reactive_root_for_proposer_chunk
+      me proposer (chunks_for_vote me s (mss_vote_chunks st)) Hroot)
+      as [chunk [Hin [Hrecipient [Hchunk_proposer Hchunk_root]]]].
+    exists chunk; split; [exact Hin |].
+    pose proof Hin as Hfiltered.
+    apply List.filter_In in Hfiltered.
+    destruct Hfiltered as [_ Hassigned].
+    apply decidable.bool_decide_eq_true_1 in Hassigned.
+    destruct Hassigned as [_ Hslot].
+    unfold chunk_matches_entry_for_recipient.
+    cbn [entry_for_proposer entry_root entry_slot entry_proposer].
+    rewrite Hroot.
+    apply decidable.bool_decide_eq_true_2.
+    repeat split; assumption.
+  Qed.
 End McpReactiveLivenessProofs.
