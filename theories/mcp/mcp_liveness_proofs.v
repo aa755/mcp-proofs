@@ -100104,6 +100104,30 @@ Section McpLivenessProofs.
       not_before < te_time ev /\
       te_time ev <= deadline.
 
+  (** A chunk is already available for recovery when it is in the receiver's
+      state before every subsequent event in the recovery interval.  The
+      unresolved-slot guards let callers stop reasoning once recovery has
+      already completed.  This is internal witness vocabulary, not an
+      assumption on the network or on MVBA. *)
+  Definition mcp_liveness_recovery_chunk_present
+      (tr : list McpEventT) (not_before deadline : GlobalTime)
+      (receiver : Validator) (entry : EntryT) (recipient : Validator) : Prop :=
+    ~ mcp_slot_completed_by_time
+        tr deadline receiver (slot_number (entry_slot entry)) ->
+    ~ mcp_slot_skipped_by_time
+        tr deadline receiver (slot_number (entry_slot entry)) ->
+    forall net pre post ev net_before net_after st,
+      tr = pre ++ ev :: post ->
+      @timed_step_star McpTimedParamsT timed_init_network net_before pre ->
+      timed_step net_before net_after ev ->
+      timed_step_star net_after net post ->
+      tn_state net_before receiver = McpHonestState st ->
+      not_before < te_time ev ->
+      te_time ev <= deadline ->
+      exists chunk,
+        In chunk (mss_chunks (get_slot_state (entry_slot entry) st)) /\
+        chunk_matches_entry_for_recipient entry recipient chunk = true.
+
   Definition mcp_liveness_recovery_chunk_delivery_witnesses
       (tr : list McpEventT) (not_before deadline : GlobalTime)
       (receiver : Validator) (mb : MetaBlockT) : Prop :=
@@ -100120,11 +100144,14 @@ Section McpLivenessProofs.
               forall recipient,
                 In recipient recipients ->
                 In recipient validators /\
+                (mcp_liveness_recovery_chunk_present
+                   tr not_before deadline receiver (evidence_entry evidence)
+                   recipient \/
                 exists ev,
                   In ev events /\
                   mcp_liveness_recovery_chunk_delivery
                     tr not_before deadline receiver (evidence_entry evidence)
-                    recipient ev
+                    recipient ev)
         end) /\
       (forall ev,
         In ev events ->
@@ -100233,7 +100260,7 @@ Section McpLivenessProofs.
     In receiver validators ->
     mcp_liveness_recovery_chunk_delivery_witnesses
       tr
-      (slot_start network_delta s + conductor_open_lag)
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
       (mcp_liveness_observation_deadline
          network_delta phase_gap conductor_open_lag mvba_latency s)
       receiver mb ->
@@ -100341,7 +100368,8 @@ Section McpLivenessProofs.
         (mcp_liveness_conductor_opens_watched_slots
            Henv (s:=s) (v:=receiver) Hin Helig Hreceiver_honest)
         as [ev_open [Hopen_in [_Hopen_input [Hopened Hopen_upper]]]].
-      assert (Hopen_before_latest : te_time ev_open < te_time latest) by lia.
+      assert (Hopen_before_latest : te_time ev_open < te_time latest).
+      { unfold mcp_liveness_mvba_proposal_cutoff in Hchunk_lower; lia. }
       assert
         (Hnot_skipped :
           ~ mcp_slot_skipped_by_time
@@ -100796,8 +100824,25 @@ Section McpLivenessProofs.
           split; [ exact Hrecipients_quorum | ].
           intros recipient Hrecipient.
           destruct (Hrecipients recipient Hrecipient) as
-            [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+            [Hrecipient_member Hchunk_presence].
           split; [ exact Hrecipient_member | ].
+          destruct Hchunk_presence as
+            [Hearly | [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+          {
+            unfold mcp_liveness_recovery_chunk_present in Hearly.
+            rewrite Hentry_slot, Hmb_slot in Hearly.
+            destruct
+              (Hearly Hnot_completed Hnot_skipped
+                 net pre post latest net_before net_after st_before
+                 Htr Hprefix Hstep Hsuffix Hcurrent_state
+                 Hchunk_lower Hlatest_time)
+              as [stored_chunk [Hstored Hmatches]].
+            exists stored_chunk; split; [|exact Hmatches].
+            subst recorded_st.
+            rewrite mcp_liveness_get_put_slot_state_eq.
+            apply mcp_liveness_record_chunk_preserves_chunks.
+            exact Hstored.
+          }
           destruct Hchunk_delivery as
             [chunk_packet [chunk_outputs [chunk_new_packets [delivered_chunk
               Hchunk_delivery]]]].
@@ -100959,8 +101004,21 @@ Section McpLivenessProofs.
           split; [ exact Hrecipients_quorum | ].
           intros recipient Hrecipient.
           destruct (Hrecipients recipient Hrecipient) as
-            [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+            [Hrecipient_member Hchunk_presence].
           split; [ exact Hrecipient_member | ].
+          destruct Hchunk_presence as
+            [Hearly | [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
+          {
+            unfold mcp_liveness_recovery_chunk_present in Hearly.
+            rewrite Hentry_slot, Hmb_slot in Hearly.
+            destruct
+              (Hearly Hnot_completed Hnot_skipped
+                 net pre post latest net_before net_after st_before
+                 Htr Hprefix Hstep Hsuffix Hcurrent_state
+                 Hchunk_lower Hlatest_time)
+              as [stored_chunk [Hstored Hmatches]].
+            exists stored_chunk; split; assumption.
+          }
           destruct Hchunk_delivery as
             [chunk_packet [chunk_outputs [chunk_new_packets [delivered_chunk
               Hchunk_delivery]]]].
@@ -101129,7 +101187,10 @@ Section McpLivenessProofs.
       (mcp_liveness_conductor_opens_watched_slots
          Henv (s:=s) (v:=receiver) Hin Helig Hreceiver_honest)
       as [ev_open [Hopen_in [_Hopen_input [Hopened Hopen_upper]]]].
-    assert (Hopen_before_latest : te_time ev_open < te_time latest).
+    assert
+      (Hcallback_before_latest :
+        mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s <
+        te_time latest).
     {
       assert (Hsent_before_delivery : tp_sent_at p < te_time latest).
       {
@@ -101144,9 +101205,10 @@ Section McpLivenessProofs.
           exact Hlatest_kind.
         }
       }
-      unfold mcp_liveness_mvba_proposal_cutoff in Hpacket_sent_lower.
       lia.
     }
+    assert (Hopen_before_latest : te_time ev_open < te_time latest).
+    { unfold mcp_liveness_mvba_proposal_cutoff in Hcallback_before_latest; lia. }
     assert
       (Hlatest_time : te_time latest <= deadline).
     {
@@ -101387,10 +101449,21 @@ Section McpLivenessProofs.
       }
       intros recipient Hrecipient.
       destruct (Hrecipients recipient Hrecipient) as
-        [Hrecipient_member [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
-      split.
+        [Hrecipient_member Hchunk_presence].
+      split; [ exact Hrecipient_member | ].
+      destruct Hchunk_presence as
+        [Hearly | [chunk_ev [Hchunk_ev_events Hchunk_delivery]]].
       {
-        exact Hrecipient_member.
+        unfold mcp_liveness_recovery_chunk_present in Hearly.
+        rewrite Hentry_slot, Hmb_slot in Hearly.
+        destruct
+          (Hearly Hnot_completed Hnot_skipped
+             net pre post latest net_before net_after st_before
+             Htr Hprefix Hstep Hsuffix
+             ltac:(rewrite Hpacket_dst in Hstate_before; exact Hstate_before)
+             Hcallback_before_latest Hlatest_time)
+          as [stored_chunk [Hstored Hmatches]].
+        exists stored_chunk; split; assumption.
       }
       destruct Hchunk_delivery as
         [chunk_packet [chunk_outputs [chunk_new_packets [chunk
@@ -103991,7 +104064,7 @@ Section McpLivenessProofs.
         tr s /\
       mcp_liveness_recovery_chunk_delivery_witnesses
         tr
-        (slot_start network_delta s + conductor_open_lag)
+        (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
         (mcp_liveness_observation_deadline
            network_delta phase_gap conductor_open_lag mvba_latency s)
         receiver mb.
