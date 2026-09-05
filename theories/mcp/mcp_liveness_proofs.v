@@ -2789,7 +2789,12 @@ Section McpLivenessProofs.
         set (slot_state0 := get_slot_state (vote_message_slot vote) st).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+               valid_chunk_message
+               (decidable.bool_decide
+                  (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
@@ -3524,7 +3529,12 @@ Section McpLivenessProofs.
         set (slot_state0 := get_slot_state (vote_message_slot vote) st).
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+               valid_chunk_message
+               (decidable.bool_decide
+                  (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
@@ -14205,7 +14215,11 @@ Section McpLivenessProofs.
     set
       (slot_state :=
          if vote_seen vote (mss_votes slot_state0)
-         then slot_state0
+         then
+           (record_valid_vote_chunks
+              valid_chunk_message
+              (decidable.bool_decide (now <= slot_deadline s))
+              (vote_message_chunks vote) slot_state0)
          else
            record_vote vote
              (record_valid_vote_chunks
@@ -14221,7 +14235,7 @@ Section McpLivenessProofs.
       destruct (vote_seen vote (mss_votes (get_slot_state s st)))
         eqn:Hseen.
       {
-        reflexivity.
+        apply mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
       }
       {
         unfold record_vote.
@@ -15527,7 +15541,11 @@ Section McpLivenessProofs.
     set
       (slot_state :=
          if vote_seen vote (mss_votes slot_state0)
-         then slot_state0
+         then
+           (record_valid_vote_chunks
+              valid_chunk_message
+              (decidable.bool_decide (now <= slot_deadline s))
+              (vote_message_chunks vote) slot_state0)
          else
            record_vote vote
              (record_valid_vote_chunks
@@ -15541,6 +15559,7 @@ Section McpLivenessProofs.
       unfold slot_state.
       destruct (vote_seen vote (mss_votes slot_state0)) eqn:Hseen.
       {
+        rewrite mcp_liveness_record_valid_vote_chunks_preserves_votes.
         exact Hseen.
       }
       {
@@ -15684,7 +15703,11 @@ Section McpLivenessProofs.
     set
       (slot_state :=
          if vote_seen vote (mss_votes slot_state0)
-         then slot_state0
+         then
+           (record_valid_vote_chunks
+              valid_chunk_message
+              (decidable.bool_decide (now <= slot_deadline s))
+              (vote_message_chunks vote) slot_state0)
          else
            record_vote vote
              (record_valid_vote_chunks
@@ -15697,6 +15720,7 @@ Section McpLivenessProofs.
       unfold slot_state.
       destruct (vote_seen vote (mss_votes slot_state0)) eqn:Hseen.
       {
+        apply mcp_liveness_record_valid_vote_chunks_preserves_fast_path_evidence.
         exact Hfast_pre.
       }
       {
@@ -26097,7 +26121,11 @@ Section McpLivenessProofs.
     set
       (slot_state :=
          if vote_seen vote (mss_votes slot_state0)
-         then slot_state0
+         then
+           (record_valid_vote_chunks
+              valid_chunk_message
+              (decidable.bool_decide (now <= slot_deadline s))
+              (vote_message_chunks vote) slot_state0)
          else
            record_vote vote
              (record_valid_vote_chunks
@@ -26110,6 +26138,7 @@ Section McpLivenessProofs.
       unfold slot_state.
       destruct (vote_seen vote (mss_votes slot_state0)).
       {
+        apply mcp_liveness_record_valid_vote_chunks_preserves_same_fallback_path.
         exact Hfallback_pre.
       }
       {
@@ -30191,7 +30220,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -30210,6 +30243,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_votes.
             exact Hseen.
           }
           {
@@ -30792,7 +30826,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -30811,6 +30849,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_own_vote_reflected.
             exact Hreflected.
           }
           {
@@ -31482,7 +31521,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -31501,6 +31544,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_usable_fast_state.
             exact Husable.
           }
           {
@@ -32274,7 +32318,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -32293,6 +32341,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_fallback_path.
             exact Hreflected.
           }
           {
@@ -33063,7 +33112,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -33730,7 +33783,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -33748,6 +33805,7 @@ Section McpLivenessProofs.
           destruct (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
             exact Hnot_fallback.
           }
           {
@@ -34516,7 +34574,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -35168,7 +35230,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -35186,6 +35252,7 @@ Section McpLivenessProofs.
           destruct (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
             exact Hnot_fallback.
           }
           {
@@ -36013,7 +36080,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -36029,7 +36100,7 @@ Section McpLivenessProofs.
           subst slot_state0.
           destruct (vote_seen incoming_vote (mss_votes (get_slot_state msg_slot st))).
           {
-            reflexivity.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_own_vote_sent.
           }
           {
             rewrite mcp_liveness_record_vote_preserves_own_vote_sent.
@@ -36916,7 +36987,12 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide
+                     (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -39064,7 +39140,12 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide
+                     (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -39085,6 +39166,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_fallback_vote_seen.
             exact Hseen.
           }
           {
@@ -39692,7 +39774,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -39711,6 +39797,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote (mss_votes slot_state0)).
           {
             subst slot_state0.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_fallback_votes_valid.
             exact Hvalid.
           }
           {
@@ -47281,7 +47368,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -47295,7 +47386,7 @@ Section McpLivenessProofs.
           unfold slot_state.
           destruct (vote_seen incoming_vote (mss_votes slot_state0)).
           {
-            reflexivity.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_finalized.
           }
           {
             etransitivity.
@@ -58322,7 +58413,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline s))
+                  (vote_message_chunks vote) slot_state0)
              else
                record_vote vote
                  (record_valid_vote_chunks
@@ -61229,7 +61324,12 @@ Section McpLivenessProofs.
     set (slot_state0 := get_slot_state (vote_message_slot vote) st).
     set (slot_state :=
       if vote_seen vote (mss_votes slot_state0)
-      then slot_state0
+      then
+        (record_valid_vote_chunks
+           valid_chunk_message
+           (decidable.bool_decide
+              (now <= slot_deadline (vote_message_slot vote)))
+           (vote_message_chunks vote) slot_state0)
       else
         record_vote vote
           (record_valid_vote_chunks
@@ -62552,7 +62652,12 @@ Section McpLivenessProofs.
     set (slot_state0 := get_slot_state (vote_message_slot vote) st).
     set (slot_state :=
       if vote_seen vote (mss_votes slot_state0)
-      then slot_state0
+      then
+        (record_valid_vote_chunks
+           valid_chunk_message
+           (decidable.bool_decide
+              (now <= slot_deadline (vote_message_slot vote)))
+           (vote_message_chunks vote) slot_state0)
       else
         record_vote vote
           (record_valid_vote_chunks
@@ -67770,7 +67875,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -68308,7 +68417,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -68325,6 +68438,7 @@ Section McpLivenessProofs.
             (vote_seen incoming_vote
                (mss_votes (get_slot_state msg_slot st))).
           {
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_mvba_invoked.
             exact (fun H => H).
           }
           {
@@ -68933,7 +69047,11 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)
              else
                record_vote incoming_vote
                  (record_valid_vote_chunks
@@ -68948,6 +69066,7 @@ Section McpLivenessProofs.
           subst slot_state slot_state0.
           destruct (vote_seen incoming_vote (mss_votes (get_slot_state msg_slot st))).
           {
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_mvba_invoked.
             exact (fun H => H).
           }
           {
@@ -73429,7 +73548,11 @@ Section McpLivenessProofs.
       set (slot_state0 := get_slot_state (vote_message_slot vote) st).
       set (slot_state :=
         if vote_seen vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks
+             valid_chunk_message
+             (decidable.bool_decide (now <= slot_deadline (vote_message_slot vote)))
+             (vote_message_chunks vote) slot_state0)
         else
           record_vote vote
             (record_valid_vote_chunks
@@ -73443,6 +73566,7 @@ Section McpLivenessProofs.
         unfold slot_state.
         destruct (vote_seen vote (mss_votes slot_state0)).
         {
+          apply mcp_liveness_record_valid_vote_chunks_preserves_chunks_valid.
           subst slot_state0.
           apply Hchunks_valid.
         }
@@ -75216,7 +75340,10 @@ Section McpLivenessProofs.
       set (slot_state0 := get_slot_state s st).
       set (slot_state :=
         if vote_seen vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks valid_chunk_message
+             (decidable.bool_decide (now <= slot_deadline s))
+             (vote_message_chunks vote) slot_state0)
         else
           record_vote vote
             (record_valid_vote_chunks valid_chunk_message
@@ -75230,6 +75357,7 @@ Section McpLivenessProofs.
         subst slot_state.
         destruct (vote_seen vote (mss_votes slot_state0)).
         {
+          apply mcp_liveness_record_valid_vote_chunks_preserves_chunks_valid.
           subst slot_state0.
           apply Hvalid.
         }
@@ -77817,7 +77945,10 @@ Section McpLivenessProofs.
       set (slot_state0 := get_slot_state s st).
       set (slot_state :=
         if vote_seen vote (mss_votes slot_state0)
-        then slot_state0
+        then
+          (record_valid_vote_chunks valid_chunk_message
+             (decidable.bool_decide (now <= slot_deadline s))
+             (vote_message_chunks vote) slot_state0)
         else
           record_vote vote
             (record_valid_vote_chunks valid_chunk_message
@@ -77833,7 +77964,7 @@ Section McpLivenessProofs.
         subst slot_state.
         destruct (vote_seen vote (mss_votes slot_state0)).
         {
-          apply List.incl_refl.
+          apply mcp_liveness_record_valid_vote_chunks_preserves_chunks.
         }
         rewrite mcp_liveness_record_vote_preserves_chunks.
         apply mcp_liveness_record_valid_vote_chunks_preserves_chunks.
@@ -78872,7 +79003,12 @@ Section McpLivenessProofs.
         set
           (slot_state :=
              if vote_seen vote (mss_votes slot_state0)
-             then slot_state0
+             then
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide
+                     (now <= slot_deadline (vote_message_slot vote)))
+                  (vote_message_chunks vote) slot_state0)
              else
                record_vote vote
                  (record_valid_vote_chunks
@@ -89240,7 +89376,12 @@ Section McpLivenessProofs.
     set (slot_state0 := get_slot_state (vote_message_slot vote) st).
     set (slot_state :=
       if vote_seen vote (mss_votes slot_state0)
-      then slot_state0
+      then
+        (record_valid_vote_chunks
+           valid_chunk_message
+           (decidable.bool_decide
+              (now <= slot_deadline (vote_message_slot vote)))
+           (vote_message_chunks vote) slot_state0)
       else
         record_vote vote
           (record_valid_vote_chunks
@@ -90240,7 +90381,12 @@ Section McpLivenessProofs.
           in Hhandler.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
-          then slot_state0
+          then
+            (record_valid_vote_chunks
+               valid_chunk_message
+               (decidable.bool_decide
+                  (now <= slot_deadline (vote_message_slot vote)))
+               (vote_message_chunks vote) slot_state0)
           else
             record_vote vote
               (record_valid_vote_chunks
@@ -98004,7 +98150,11 @@ Section McpLivenessProofs.
       set
         (slot_state :=
            if vote_seen incoming_vote (mss_votes slot_state0)
-           then slot_state0
+           then
+             (record_valid_vote_chunks
+                valid_chunk_message
+                (decidable.bool_decide (now <= slot_deadline msg_slot))
+                (vote_message_chunks incoming_vote) slot_state0)
            else
              record_vote incoming_vote
                (record_valid_vote_chunks
@@ -98021,6 +98171,8 @@ Section McpLivenessProofs.
         destruct (vote_seen incoming_vote (mss_votes slot_state0)).
         {
           subst slot_state0.
+          rewrite
+            mcp_liveness_record_valid_vote_chunks_preserves_fallback_commit_votes.
           exact Hpresent.
         }
         {
