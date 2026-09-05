@@ -10563,6 +10563,7 @@ Section CadencePublicLiveness.
           dst
           (fallback_reencoded_chunk s proposer root dst)
           (fallback_reencoded_merkle_proof s proposer root dst) /\
+      mss_path_vote slot_state = PathVoteNone /\
       In (dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
     intros Hphase Hvote Hpositive Hdst.
@@ -10571,11 +10572,14 @@ Section CadencePublicLiveness.
       (bool_decide
          (slot_deadline s + phase_gap <= now /\
           mss_path_vote slot_state = PathVoteNone /\
-          vote_quorum_reached validators (mss_votes slot_state) = true)).
+          vote_quorum_reached validators (mss_votes slot_state) = true))
+      eqn:Hguard.
     2: {
       inversion Hphase; subst slot_state' sent.
       contradiction.
     }
+    apply bool_decide_eq_true_1 in Hguard.
+    destruct Hguard as [_Hdeadline [Hpath _Hquorum]].
     destruct
       (fallback_vote_and_messages_for
          validators fallback_reencoded_chunk
@@ -10659,6 +10663,7 @@ Section CadencePublicLiveness.
           dst
           (fallback_reencoded_chunk s proposer root dst)
           (fallback_reencoded_merkle_proof s proposer root dst) /\
+      mss_path_vote (get_slot_state s st) = PathVoteNone /\
       In (dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
     intros Hphase Hvote Hpositive Hdst.
@@ -10700,7 +10705,11 @@ Section CadencePublicLiveness.
          (slot_state':=slot_state2) (sent:=sent_fallback)
          vote proposer entry signature proposer_signature
          Hfallback_phase Hvote Hpositive Hdst)
-      as [root [chunk [Hentry [Hchunk Hchunk_in]]]].
+      as [root [chunk [Hentry [Hchunk [Hpath Hchunk_in]]]]].
+    rewrite
+      (mcp_liveness_slot_vote_phase_step_preserves_path_vote
+         validators decrypt_share cadence_validator_sign_entry
+         me now s (get_slot_state s st) Hvote_phase) in Hpath.
     exists root, chunk.
     repeat split; try assumption.
     apply List.in_or_app.
@@ -10749,6 +10758,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot st) = PathVoteNone /\
       In (chunk_dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
     intros Hhandler Hvote Hpositive Hdst.
@@ -10797,7 +10807,7 @@ Section CadencePublicLiveness.
            (st':=phase_state) (outputs:=phase_outputs) (sent:=phase_sent)
            vote proposer entry signature proposer_signature
            Hphase Hvote Hpositive Hdst)
-        as [root [chunk [Hentry [Hchunk Hsent]]]];
+        as [root [chunk [Hentry [Hchunk [Hpath Hsent]]]]];
       exists s, root, chunk;
       repeat split; assumption.
   Qed.
@@ -10846,6 +10856,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot st) = PathVoteNone /\
       In (chunk_dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
     intros Hhandler Hvote Hpositive Hdst.
@@ -10927,6 +10938,15 @@ Section CadencePublicLiveness.
                   valid_chunk_message
                   (bool_decide (now <= slot_deadline msg_slot))
                   (vote_message_chunks incoming_vote) slot_state0)) in *.
+      assert (Hslot_path :
+        mss_path_vote slot_state = mss_path_vote (get_slot_state msg_slot st)).
+      {
+        unfold slot_state.
+        destruct (vote_seen incoming_vote (mss_votes slot_state0));
+          [reflexivity |].
+        rewrite mcp_liveness_record_vote_preserves_path_vote.
+        apply mcp_liveness_record_valid_vote_chunks_preserves_path_vote.
+      }
       destruct
         (cadence_try_fast_metablock msg_slot (mss_votes slot_state))
         as [mb |] eqn:Hfast.
@@ -10983,7 +11003,8 @@ Section CadencePublicLiveness.
                (st':=phase_state) (outputs:=phase_outputs) (sent:=phase_sent)
                vote proposer entry signature proposer_signature
                Hphase Hin_phase Hpositive Hdst)
-            as [root [out_chunk [Hentry [Hchunk Hsent]]]].
+            as [root [out_chunk [Hentry [Hchunk [Hpath Hsent]]]]].
+          rewrite mcp_liveness_get_put_slot_state_eq, Hslot_path in Hpath.
           exists msg_slot, root, out_chunk.
           repeat split; try assumption.
           exact
@@ -11020,7 +11041,8 @@ Section CadencePublicLiveness.
              (st':=phase_state) (outputs:=phase_outputs) (sent:=phase_sent)
              vote proposer entry signature proposer_signature
              Hphase Hin_phase Hpositive Hdst)
-          as [root [out_chunk [Hentry [Hchunk Hsent]]]].
+          as [root [out_chunk [Hentry [Hchunk [Hpath Hsent]]]]].
+        rewrite mcp_liveness_get_put_slot_state_eq, Hslot_path in Hpath.
         exists msg_slot, root, out_chunk.
         repeat split; try assumption.
         exact
@@ -11155,7 +11177,10 @@ Section CadencePublicLiveness.
            (put_slot_state msg_slot slot_state st)
            vote proposer entry signature proposer_signature
            Hphase Hvote Hpositive Hdst)
-        as [root [out_chunk [Hentry [Hchunk Hsent]]]].
+        as [root [out_chunk [Hentry [Hchunk [Hpath Hsent]]]]].
+      rewrite mcp_liveness_get_put_slot_state_eq in Hpath.
+      unfold slot_state in Hpath.
+      rewrite mcp_liveness_record_fallback_vote_preserves_path_vote in Hpath.
       exists msg_slot, root, out_chunk.
       repeat split; assumption.
     }
@@ -11297,6 +11322,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
     intros Hhandler Hvote Hpositive Hdst.
@@ -11341,7 +11367,7 @@ Section CadencePublicLiveness.
              (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
              vote proposer entry signature proposer_signature
              Hmcp Hmcp_vote Hpositive Hdst)
-          as [phase_slot [root [chunk [Hentry [Hchunk Hchunk_in]]]]].
+          as [phase_slot [root [chunk [Hentry [Hchunk [Hpath Hchunk_in]]]]]].
         exists phase_slot, root, chunk.
         repeat split; try assumption.
         apply List.in_or_app.
@@ -11410,6 +11436,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
     intros Hhandler Hvote Hpositive Hdst.
@@ -11450,7 +11477,7 @@ Section CadencePublicLiveness.
              (commands:=mcp_commands)
              vote proposer entry signature proposer_signature
              Hmcp Hmcp_vote Hpositive Hdst)
-          as [phase_slot [root [chunk [Hentry [Hchunk Hchunk_in]]]]].
+          as [phase_slot [root [chunk [Hentry [Hchunk [Hpath Hchunk_in]]]]]].
         exists phase_slot, root, chunk.
         repeat split; try assumption.
         apply List.in_or_app.
@@ -11551,6 +11578,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
     intros Hhandler Hvote Hpositive Hdst.
@@ -11609,6 +11637,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
     intros Hhandler Hvote Hpositive Hdst.
@@ -11667,6 +11696,7 @@ Section CadencePublicLiveness.
           (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
           (fallback_reencoded_merkle_proof
              phase_slot proposer root chunk_dst) /\
+      mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In chunk_packet (@event_sent_packets CadencePublicTimedParamsT ev) /\
       tp_sender chunk_packet = tp_sender fallback_packet /\
       tp_dst chunk_packet = chunk_dst /\
@@ -11721,7 +11751,7 @@ Section CadencePublicLiveness.
              (d:=d) (outputs:=outputs) (sent:=sent)
              vote proposer entry signature proposer_signature
              Hhandler Hvote_in Hpositive Hdst)
-          as [phase_slot [root [chunk [Hentry [Hchunk Hchunk_in]]]]];
+          as [phase_slot [root [chunk [Hentry [Hchunk [Hpath Hchunk_in]]]]]];
         destruct
           (@tag_packets_from_out CadencePublicTimedParamsT
              event_time (tn_next_id net0) (tp_dst delivered) sent
@@ -11829,7 +11859,7 @@ Section CadencePublicLiveness.
            (commands:=timer_commands)
            vote proposer entry signature proposer_signature
            Hhandler Hvote_in Hpositive Hdst)
-        as [phase_slot [root [chunk [Hentry [Hchunk Hchunk_in]]]]].
+        as [phase_slot [root [chunk [Hentry [Hchunk [Hpath Hchunk_in]]]]]].
       destruct
         (@tag_packets_from_out CadencePublicTimedParamsT
            event_time (tn_next_id net0) (st_owner scheduled) sent
@@ -11892,8 +11922,16 @@ Section CadencePublicLiveness.
          Hexec Hevent Hhonest)
       as (prefix & suffix & net_before & net_after & st_before
           & Htrace & Hprefix & Hstep & Hsuffix & Hstate).
-    eapply cadence_public_timed_step_positive_fallback_evidence_sends_chunk;
-      eauto.
+    destruct
+      (cadence_public_timed_step_positive_fallback_evidence_sends_chunk
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         fallback_packet (vote:=vote) (st:=st_before)
+         proposer chunk_dst entry signature proposer_signature
+         Hstep Hstate Hfallback_packet Hfallback_body Hpositive Hdst)
+      as [phase_slot [root [chunk [chunk_packet
+        [Hentry [Hchunk [_Hpath Hsent]]]]]]].
+    exists phase_slot, root, chunk, chunk_packet.
+    repeat split; tauto.
   Qed.
 
   (** A fallback quorum contains an honest signature: it has at least [f+1]
@@ -12090,6 +12128,95 @@ Section CadencePublicLiveness.
       repeat split; reflexivity.
     }
   Qed.
+
+  (** Local handler states are determined by the event trace even when packet
+      and timer queues admit multiple representations of the same execution. *)
+  Lemma cadence_timed_step_local_states_determined
+      {params : TimedParams}
+      (n1 n1' n2 n2' : @timed_network params)
+      (ev : @timed_event params) :
+    @timed_step params n1 n1' ev ->
+    @timed_step params n2 n2' ev ->
+    tn_state n1 = tn_state n2 ->
+    tn_state n1' = tn_state n2'.
+  Proof.
+    intros Hstep1 Hstep2 Hstates.
+    destruct Hstep1; inversion Hstep2; subst;
+      autorewrite with timed_network_state in *;
+      try congruence.
+    all: repeat match goal with
+      | H : context [match ?commands with [] => _ | _ :: _ => _ end] |- _ =>
+          destruct commands; cbn in H
+      end; congruence.
+  Qed.
+
+  Lemma cadence_projected_timed_step_path_sticky
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (net net' : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (ev : @timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    timed_step net net' ev ->
+    tn_state net v = McpHonestState st ->
+    mss_path_vote (get_slot_state s st) <> PathVoteNone ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      mss_path_vote (get_slot_state s st') =
+      mss_path_vote (get_slot_state s st).
+  Proof.
+    intros Hstep Hstate Hpath.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    all: try (exists st; split; [exact Hstate | reflexivity]).
+    all: let node := match goal with
+      | |- context [update_node_state _ ?node _] => node end in
+      destruct (decide (v = node)) as [Heq | Hneq];
+      [subst v; rewrite Hstate in Hhandler |
+       exists st; split;
+       [rewrite update_node_state_neq by exact Hneq; exact Hstate |
+        reflexivity]].
+    all: cbn
+      [net_handlers input_handlers startup_handler handle_timer
+       local_time environment_local_time timed_protocol_params
+       timed_environment_params CadencePublicProjectedMcpTimedParams
+       CadenceProjectedMcpTimedParams McpTimedParams McpTimedProtocolParams
+       McpTimedEnvironmentParams mcp_net_handler mcp_input_handler
+       mcp_startup_handler mcp_timer_handler] in Hhandler.
+    all: lazymatch type of Hhandler with
+      | context [match ?call with pair _ _ => _ end] =>
+          let ty := type of call in
+          lazymatch ty with
+          | (((_ * _) * _) * _)%type =>
+              destruct call as [[[ho hs] hm] hc] eqn:Hhonest
+          | ((_ * _) * _)%type =>
+              destruct call as [[ho hs] hm] eqn:Hhonest
+          end
+      end.
+    all: inversion Hhandler; subst d.
+    all: exists hs; split;
+      [rewrite update_node_state_eq; reflexivity |].
+    all: first
+      [eapply cadence_honest_net_handler_path_vote_sticky; eassumption
+      |eapply cadence_honest_input_handler_path_vote_sticky; eassumption
+      |eapply cadence_honest_timer_handler_path_vote_sticky; eassumption
+      |unfold honest_startup_handler in Hhonest;
+       inversion Hhonest; subst; reflexivity].
+  Qed.
+
 
   (**
     The one-shot Chorus recovery cutoffs fit inside Cadence's public
