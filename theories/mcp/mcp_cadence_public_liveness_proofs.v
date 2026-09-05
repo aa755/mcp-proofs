@@ -13135,17 +13135,6 @@ Section CadencePublicLiveness.
     lia.
   Qed.
 
-  (**
-    Executable stale one-shot Chorus completion in the projected Cadence trace.
-
-    Every premise is either a source/target projection fact, a public external
-    environment, or an actual opening produced by the composed executable
-    handler.  In particular, the proof does not construct the former
-    standalone [McpLivenessEnvironment] and does not assume votes,
-    certificates, MVBA proposals, or completion events.  Unlike the
-    post-GST corollary below, [open_cutoff] may follow an opening whose
-    configured slot start is before GST.
-  *)
   (** Every emitted honest first-round vote uses the immutable snapshot of
       that slot.  The final projected state therefore identifies its complete
       payload, including verifier-accepted chunks, without any delivery-order
@@ -13835,6 +13824,196 @@ Section CadencePublicLiveness.
     { exact Hscheduled. }
   Qed.
 
+  (** At a certified fallback decision, the callback handler forwards the
+      validator's assigned chunk before its share-bearing commit vote.
+      Reliable delivery supplies the recovery event; MVBA supplies no data. *)
+  Lemma cadence_public_fallback_qc_chunk_delivered
+      (GST proposal_cutoff callback_start callback_deadline delivery_cutoff : nat)
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (tr : list
+        (@timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (sender receiver : Validator)
+      (mb : MetaBlockT) (cert : MvbaCert)
+      (proposer : Validator) (entry : EntryT) (votes : list SignedEntryT)
+      (root : Root) :
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot) tr net ->
+    @same_contents_reliable_delivery_across_gst
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      GST network_delta
+      (fun p => mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) [watched_slot])
+      tr (tn_time net) ->
+    mcp_mvba_fallback_chunk_causality_for_slot
+      GST network_delta callback_start tr watched_slot ->
+    node_is_honest sender = true ->
+    node_is_honest receiver = true ->
+    mcp_mvba_valid_proposal_by_time tr proposal_cutoff sender watched_slot ->
+    cadence_valid_mvba_input mb = true ->
+    metablock_slot mb = watched_slot ->
+    valid_mvba_certificate mb cert = true ->
+    mcp_mvba_decision_input_between tr callback_start callback_deadline
+      sender watched_slot mb cert ->
+    (exists ev_open,
+      In ev_open tr /\
+      mcp_open_slot_input_event sender watched_slot ev_open /\
+      mcp_event_outputs sender (MOutputOpened watched_slot) ev_open /\
+      te_time ev_open <= proposal_cutoff) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule (acs_slot_at conductor_config) opened) ->
+    (forall t,
+      t <= callback_deadline ->
+      ~ mcp_slot_completed_by_time tr t sender (slot_number watched_slot)) ->
+    (forall t,
+      t <= callback_deadline ->
+      ~ mcp_slot_skipped_by_time tr t sender (slot_number watched_slot)) ->
+    proposal_cutoff <= callback_start ->
+    reliable_delivery_deadline GST network_delta callback_deadline <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    In (proposer, EvidenceFallbackQC entry votes) (metablock_evidence mb) ->
+    entry_root entry = Some root ->
+    exists ev,
+      mcp_liveness_recovery_chunk_delivery
+        tr callback_start delivery_cutoff receiver entry sender ev.
+  Proof using Type EqDecision1.
+    intros Hexec Hreliable Hcausal Hsender Hreceiver Hproposed
+      Hvalid_mb Hslot Hvalid_cert Hdecision Hopened Hscheduled
+      Hnot_completed Hnot_skipped Hstart Hdelivery_bound Hhorizon
+      Hevidence Hroot.
+    destruct
+      (mcp_reactive_mvba_callback_broadcasts_fallback_commit_vote
+        (slot_at:=acs_slot_at conductor_config)
+        (GST:=GST) [watched_slot]
+        (tr:=tr) (net:=net) (s:=watched_slot) (sender:=sender) receiver
+        (mb:=mb) (cert:=cert) (proposal_cutoff:=proposal_cutoff)
+        (callback_start:=callback_start) (callback_deadline:=callback_deadline)
+        (unresolved_cutoff:=callback_deadline)
+        Hexec Hreliable (or_introl eq_refl) Hcausal Hsender
+        (validators_all receiver) Hproposed Hvalid_mb Hslot Hvalid_cert Hdecision
+        Hopened Hscheduled Hnot_completed Hnot_skipped Hstart (Nat.le_refl _))
+      as (commit_packet & source_ev & Hsource_ev & _Hcommit_sent & Hcommit_packet
+        & _Hcommit_sender & _Hcommit_src & _Hcommit_dst & _Hcommit_body
+        & Hcommit_lower & Hcommit_upper & Hchunks).
+    destruct (Hchunks proposer entry votes root Hevidence Hroot)
+      as (chunk & packet & Hpacket & Hpacket_sender & _Hpacket_src & Hpacket_dst
+        & Hbody & Hpacket_slot & Hvalid & Hmatch & Hpacket_time).
+    pose proof
+      (sent_packet_sent_at_trace_event_time
+        source_ev commit_packet Hexec Hsource_ev Hcommit_packet) as Hcommit_time.
+    assert (Htimes : tp_sent_at packet = tp_sent_at commit_packet).
+    { exact (eq_trans Hpacket_time (eq_sym Hcommit_time)). }
+    assert (Hsent : sent_in_trace packet tr).
+    { exists source_ev; split; assumption. }
+    assert (Hpacket_reliable :
+      mcp_reliable_packet packet /\
+      In (mcp_message_slot (tp_body packet)) [watched_slot]).
+    {
+      split.
+      {
+        split.
+        { rewrite Hpacket_sender; exact Hsender. }
+        { rewrite Hpacket_dst; exact Hreceiver. }
+      }
+      rewrite Hpacket_slot; simpl; auto.
+    }
+    assert (Hpacket_bound :
+      reliable_delivery_deadline GST network_delta (tp_sent_at packet)
+        <= delivery_cutoff).
+    {
+      eapply Nat.le_trans; [|exact Hdelivery_bound].
+      unfold reliable_delivery_deadline.
+      apply Nat.add_le_mono_r, Nat.max_le_compat_l.
+      rewrite Htimes; exact Hcommit_upper.
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+        Hexec Hreliable Hsent Hpacket_reliable
+        (Nat.le_trans _ _ _ Hpacket_bound Hhorizon))
+      as (delivered & ev & outputs & packets & Hsame & Hin & Hkind & Htime).
+    destruct Hsame as (_Hs & _Hsrc & Hdst & Hdelivered_body & Hdelivered_time).
+    exists ev, delivered, outputs, packets, chunk.
+    split; [exact Hin |].
+    split; [exact Hkind |].
+    split; [exact (eq_trans (eq_sym Hdst) Hpacket_dst) |].
+    split; [exact (eq_trans (eq_sym Hdelivered_body) Hbody) |].
+    split; [exact Hvalid |].
+    split; [exact Hmatch |].
+    split.
+    {
+      pose proof
+        (mcp_liveness_delivery_event_after_packet_sent
+          (tr:=tr) (net:=net) (p:=delivered)
+          (outputs:=outputs) (new_packets:=packets) ev Hexec Hin Hkind)
+        as Hafter.
+      eapply Nat.le_lt_trans; [exact Hcommit_lower |].
+      rewrite <- Htimes, Hdelivered_time.
+      exact Hafter.
+    }
+    exact (Nat.le_trans _ _ _ Htime Hpacket_bound).
+  Qed.
+
+  Lemma cadence_mvba_input_recovery_evidence
+      (mb : MetaBlockT) (proposer : Validator)
+      (evidence : @Evidence Validator Root Sig) :
+    cadence_valid_mvba_input mb = true ->
+    In (proposer, evidence) (metablock_evidence mb) ->
+    fallback_evidence_valid validators
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      (metablock_slot mb) proposer evidence = true.
+  Proof.
+    unfold cadence_valid_mvba_input, concrete_valid_mvba_input.
+    destruct (metablock_fallback_certificate mb).
+    {
+      rewrite andb_true_iff.
+      intros [Hvalid _] Hin.
+      unfold all_fallback_evidence_valid in Hvalid.
+      apply andb_true_iff in Hvalid as [_ Hitems].
+      apply List.forallb_forall with (x:=(proposer, evidence)) in Hitems;
+        [exact Hitems |exact Hin].
+    }
+    intros Hvalid Hin.
+    unfold all_fast_evidence_valid in Hvalid.
+    apply andb_true_iff in Hvalid as [_ Hitems].
+    apply List.forallb_forall with (x:=(proposer, evidence)) in Hitems;
+      [|exact Hin].
+    destruct evidence; try discriminate; exact Hitems.
+  Qed.
+
+  Lemma cadence_finite_event_selection {A : Type} (P : A -> Prop) (xs : list A) :
+    exists ys, forall x, In x ys <-> In x xs /\ P x.
+  Proof.
+    induction xs as [|a xs IH].
+    { exists []; intros x; simpl; tauto. }
+    destruct IH as [ys Hys].
+    destruct (classic (P a)) as [Ha | Ha].
+    {
+      exists (a :: ys); intros x.
+      simpl; rewrite Hys.
+      split.
+      { intros [<- | [Hin HP]]; auto. }
+      { intros [[<- | Hin] HP]; auto. }
+    }
+    exists ys; intros x; rewrite Hys; simpl.
+    split; [tauto |].
+    intros [[<- | Hin] HP]; [contradiction |auto].
+  Qed.
+
+  (**
+    Executable stale one-shot Chorus completion in the projected Cadence trace.
+
+    Every premise is either a source/target projection fact, a public external
+    environment, or an actual opening produced by the composed executable
+    handler.  In particular, the proof does not construct the former
+    standalone [McpLivenessEnvironment] and does not assume votes,
+    certificates, MVBA proposals, or completion events.  Unlike the
+    post-GST corollary below, [open_cutoff] may follow an opening whose
+    configured slot start is before GST.
+  *)
   Lemma cadence_public_projected_one_shot_slot_completed_by_cutoff
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (open_cutoff : GlobalTime)
@@ -14196,21 +14375,10 @@ Section CadencePublicLiveness.
           apply Nat.le_max_r. }
         { exact (Nat.le_trans _ _ _ Hpath_delivery Htarget_delivery_end). }
       }
-      eapply
-        (mcp_stale_opened_unresolved_slot_completes_receiver
-           cadence_concrete_fast_metablock_merge_usable
-           cadence_concrete_fast_metablock_mvba_valid
-           cadence_concrete_fallback_aggregation_complete
-           (open_cutoff:=open_cutoff)).
-      {
-        exact Htarget_exec.
-      }
-      {
-        eapply cadence_projected_timer_clock_environment; eauto.
-      }
-      {
-        exact Htarget_reliable.
-      }
+      assert (Htarget_chunk_causality :
+        mcp_mvba_fallback_chunk_causality_for_slot
+          GST network_delta (Nat.max proposal_cutoff GST)
+          target_trace watched_slot).
       {
         unfold mcp_mvba_fallback_chunk_causality_for_slot.
         intros callback v mb cert Hin Hstart Hinput Hhonest Hvalid Hslot.
@@ -14245,6 +14413,22 @@ Section CadencePublicLiveness.
         }
         { exact (eq_trans Hentry_slot Hslot). }
       }
+      eapply
+        (mcp_stale_opened_unresolved_slot_completes_receiver
+           cadence_concrete_fast_metablock_merge_usable
+           cadence_concrete_fast_metablock_mvba_valid
+           cadence_concrete_fallback_aggregation_complete
+           (open_cutoff:=open_cutoff)).
+      {
+        exact Htarget_exec.
+      }
+      {
+        eapply cadence_projected_timer_clock_environment; eauto.
+      }
+      {
+        exact Htarget_reliable.
+      }
+      { exact Htarget_chunk_causality. }
       {
         exact
           (cadence_public_liveness_chorus_honest_quorum Henv).
@@ -14369,6 +14553,227 @@ Section CadencePublicLiveness.
       }
       {
         exact Htarget_delivery_end.
+      }
+      {
+        intros mb Hcommon Hparticipating Hproposed.
+        fold proposal_cutoff in Hcommon, Hparticipating, Hproposed |- *.
+        pose proof Hcommon as [Hvalid_mb [Hmb_slot [Hcallbacks _Hagreement]]].
+        destruct (Hcallbacks receiver Hreceiver_honest
+          (Hparticipating receiver Hreceiver_honest))
+          as [cert [Hcert Hdecision]].
+        destruct
+          (cadence_public_projected_mvba_input_to_source_between
+            Hsteps Hreceiver_honest Hdecision)
+          as (source_callback & now & Hsource_callback
+            & _Hsource_lower & _Hsource_upper & Hsource_input).
+        assert (Hscheduled_any :
+          forall t opened,
+            mcp_slot_opened_by_time target_trace t receiver opened ->
+            mcp_slot_in_schedule (acs_slot_at conductor_config) opened).
+        {
+          intros t opened Hopened.
+          pose proof (cadence_public_projected_opened_slot_eq
+            Hobservations Hreceiver_honest Hopened) as Heq.
+          rewrite Heq.
+          exact Hscheduled.
+        }
+        assert (Hprocessed :
+          forall sender,
+            node_is_honest sender = true ->
+            exists st vote ev,
+              tn_state target_net sender = McpHonestState st /\
+              vote = vote_message_for decrypt_share cadence_validator_sign_entry
+                sender watched_slot (get_slot_state watched_slot st) /\
+              vote_message_slot vote = watched_slot /\
+              vote_message_voter vote = sender /\
+              valid_vote_message sender vote = true /\
+              mcp_reactive_vote_processing_event
+                target_trace target_net receiver vote ev /\
+              te_time ev <= Nat.max proposal_cutoff GST).
+        {
+          intros sender Hhonest.
+          destruct
+            (cadence_public_honest_vote_processed_by
+              (GST:=GST) (timer_lag:=timer_lag)
+              (open_cutoff:=open_cutoff) (cutoff:=proposal_cutoff)
+              (source_trace:=source_trace) (source_net:=source_net)
+              (watched_slot:=watched_slot)
+              (target_trace:=target_trace) (target_net:=target_net)
+              (sender:=sender) (receiver:=receiver)
+              Hsource_exec Htarget_exec Hfinal_projects Hsteps
+              Htarget_clock Htarget_reliable Hhonest Hreceiver_honest)
+            as (st & vote & ev & Hstate & Hcanonical & Hslot & Hvoter
+              & Hvalid & Hprocess & Htime).
+          {
+            intros v Hv.
+            exact (Htarget_opened v (validators_all v) Hv).
+          }
+          { exact Htarget_openings_scheduled. }
+          {
+            intros v Hv.
+            eapply mcp_slot_not_completed_by_later_time;
+              [exact Hproposal_callback |exact (Hnone_completed v Hv)].
+          }
+          {
+            intros v Hv.
+            eapply mcp_slot_not_skipped_by_later_time;
+              [exact (Nat.le_trans _ _ _ Hproposal_callback Hcallback_delivery)
+              |exact (Hnone_skipped v Hv)].
+          }
+          {
+            intros s st.
+            exact (cadence_public_liveness_honest_votes_verify Henv
+              (v:=sender) s st Hhonest).
+          }
+          {
+            change (mcp_stale_vote_processing_cutoff
+              network_delta phase_gap clock_epsilon
+              GST timer_lag open_cutoff watched_slot <= proposal_cutoff).
+            eapply Nat.le_trans; [|exact Hpath_processing_proposal].
+            eapply Nat.le_trans with (m:=path_cutoff).
+            {
+              unfold path_cutoff, mcp_stale_path_source_cutoff.
+              apply Nat.le_max_l.
+            }
+            unfold reliable_delivery_deadline.
+            eapply Nat.le_trans; [apply Nat.le_max_r |apply Nat.le_add_r].
+          }
+          {
+            exact (Nat.le_trans _ _ _
+              (Nat.le_trans _ _ _ Hproposal_callback Hcallback_delivery)
+              Htarget_delivery_end).
+          }
+          exists st, vote, ev.
+          repeat split; try assumption.
+          exact (Nat.le_trans _ _ _ Htime (Nat.le_max_l _ _)).
+        }
+        set (recovery_event := fun ev =>
+          exists proposer evidence recipient,
+            In (proposer, evidence) (metablock_evidence mb) /\
+            mcp_liveness_recovery_chunk_delivery
+              target_trace (Nat.max proposal_cutoff GST) delivery_cutoff
+              receiver (evidence_entry evidence) recipient ev).
+        destruct (cadence_finite_event_selection recovery_event target_trace)
+          as [events Hselected].
+        exists events.
+        split.
+        {
+          intros proposer evidence Hin.
+          pose proof
+            (cadence_mvba_input_recovery_evidence mb proposer evidence Hvalid_mb Hin)
+            as Hevidence.
+          destruct evidence as
+            [entry votes |entry voter signature proposer_signature
+            |entry votes |equiv_slot equiv_proposer r1 sig1 r2 sig2].
+          {
+            cbn [evidence_entry].
+            destruct (entry_root entry) as [root |] eqn:Hroot; [|exact I].
+            cbn [fallback_evidence_valid] in Hevidence.
+            apply andb_true_iff in Hevidence as [Hentry Hqc].
+            apply bool_decide_eq_true_1 in Hentry.
+            split; [exact (proj1 Hentry) |].
+            destruct
+              (cadence_public_fast_qc_recovery_chunks_present
+                (source_trace:=source_trace) (source_net:=source_net)
+                (watched_slot:=watched_slot)
+                (target_trace:=target_trace) (target_net:=target_net)
+                source_callback receiver (receiver:=receiver)
+                now watched_slot mb cert proposer entry votes (root:=root)
+                (not_before:=Nat.max proposal_cutoff GST)
+                delivery_cutoff
+                Hsource_exec Htarget_exec Hfinal_projects Hsafety
+                Hsource_callback Hsource_input Hin Hqc
+                (eq_trans (proj1 Hentry) Hmb_slot) Hroot
+                Hreceiver_honest Hscheduled_any Hprocessed)
+              as (recipients & Hunique & Hcount & Hchunks).
+            exists recipients.
+            split; [exact Hunique |].
+            split; [exact Hcount |].
+            intros recipient Hrecipient.
+            destruct (Hchunks recipient Hrecipient) as [Hmember Hpresent].
+            split; [exact Hmember |left; exact Hpresent].
+          }
+          { discriminate Hevidence. }
+          {
+            cbn [evidence_entry].
+            destruct (entry_root entry) as [root |] eqn:Hroot; [|exact I].
+            cbn [fallback_evidence_valid] in Hevidence.
+            apply andb_true_iff in Hevidence as [Hentry _Hqc].
+            apply bool_decide_eq_true_1 in Hentry.
+            split; [exact (proj1 Hentry) |].
+            exists (List.filter node_is_honest validators).
+            split; [apply List.NoDup_filter; exact validators_nodup |].
+            split.
+            {
+              pose proof (cadence_public_liveness_chorus_honest_quorum Henv)
+                as Hquorum.
+              pose proof (cadence_honest_share_threshold_arithmetic validators)
+                as Hthreshold.
+              unfold mcp_honest_quorum in Hquorum.
+              eapply Nat.le_trans; [|exact Hquorum].
+              eapply Nat.le_trans; [apply Nat.le_add_r |exact Hthreshold].
+            }
+            intros recipient Hrecipient.
+            apply List.filter_In in Hrecipient as [Hmember Hhonest].
+            split; [exact Hmember |].
+            destruct (Hcallbacks recipient Hhonest (Hparticipating recipient Hhonest))
+              as [recipient_cert [Hrecipient_cert Hrecipient_callback]].
+            destruct
+              (cadence_public_fallback_qc_chunk_delivered
+                (GST:=GST) (proposal_cutoff:=proposal_cutoff)
+                (callback_start:=Nat.max proposal_cutoff GST)
+                (callback_deadline:=callback_deadline)
+                (delivery_cutoff:=delivery_cutoff)
+                (source_trace:=source_trace) (watched_slot:=watched_slot)
+                (tr:=target_trace) (net:=target_net)
+                (sender:=recipient) (receiver:=receiver)
+                (mb:=mb) (cert:=recipient_cert)
+                proposer entry votes (root:=root)
+                Htarget_exec Htarget_reliable Htarget_chunk_causality
+                Hhonest Hreceiver_honest (Hproposed recipient Hhonest)
+                Hvalid_mb Hmb_slot Hrecipient_cert Hrecipient_callback)
+              as [ev Hdelivery].
+            {
+              destruct (Htarget_opened recipient Hmember Hhonest)
+                as [ev [Hev [Hinput [Houtput Htime]]]].
+              exists ev; repeat split; try assumption.
+              eapply Nat.le_trans; [exact Htime |].
+              unfold proposal_cutoff.
+              apply mcp_stale_open_cutoff_le_proposal_cutoff.
+            }
+            { intros opened Hopened.
+              exact (Htarget_openings_scheduled recipient opened Hhonest Hopened). }
+            {
+              intros t Ht.
+              eapply mcp_slot_not_completed_by_later_time;
+                [exact Ht |exact (Hnone_completed recipient Hhonest)].
+            }
+            {
+              intros t Ht.
+              eapply mcp_slot_not_skipped_by_later_time;
+                [exact (Nat.le_trans _ _ _ Ht Hcallback_delivery)
+                |exact (Hnone_skipped recipient Hhonest)].
+            }
+            { apply Nat.le_max_l. }
+            { subst delivery_cutoff. apply Nat.le_refl. }
+            { exact Htarget_delivery_end. }
+            { exact Hin. }
+            { exact Hroot. }
+            right; exists ev.
+            split; [|exact Hdelivery].
+            apply (proj2 (Hselected ev)).
+            split.
+            {
+              destruct Hdelivery as (p & os & ps & chunk & Hin_trace & _).
+              exact Hin_trace.
+            }
+            exists proposer, (EvidenceFallbackQC entry votes), recipient.
+            split; assumption.
+          }
+          { exact I. }
+        }
+        intros ev Hin.
+        exact (proj2 (proj1 (Hselected ev) Hin)).
       }
     }
   Qed.
@@ -14766,87 +15171,6 @@ Section CadencePublicLiveness.
     exists ev.
     repeat split; try assumption.
     eapply Nat.le_trans; eauto.
-  Qed.
-
-  (**
-    The standalone Chorus liveness theorem applies to the watched projection.
-    Fast-block causality is not assumed at the target boundary: it is derived
-    from the executable source trace and the source MVBA proposal-source
-    contract.
-  *)
-  Lemma cadence_public_projected_slot_liveness
-      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
-      (watched_slots : list SlotT)
-      (source_trace : list CadencePublicEventT)
-      (source_net : CadencePublicNetworkT)
-      (watched_slot : SlotT)
-      (target_trace :
-        list
-          (@timed_event
-             (CadencePublicProjectedMcpTimedParams
-                source_trace watched_slot)))
-      (target_net :
-        @timed_network
-          (CadencePublicProjectedMcpTimedParams
-             source_trace watched_slot)) :
-    @initialized_timed_execution
-      CadencePublicTimedParamsT source_trace source_net ->
-    @initialized_timed_execution
-      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
-      target_trace target_net ->
-    CadenceSafetyEnvironment
-      registered_signer source_trace source_net ->
-    CadenceLivenessPublicEnvironment
-      GST ell conductor_open_lag timer_lag mvba_latency
-      slot_period watched_slots source_trace source_net ->
-    List.Forall2
-      (cadence_timed_step_projects
-         (source_trace:=source_trace) (watched_slot:=watched_slot))
-      source_trace target_trace ->
-    McpLivenessEnvironment
-      (acs_slot_at conductor_config)
-      GST ell conductor_open_lag timer_lag mvba_latency
-      1
-      (S
-         (mcp_liveness_sender_packet_budget validators 1 *
-          (network_delta + 1)))
-      [watched_slot] target_trace target_net ->
-    mcp_liveness_property
-      GST ell conductor_open_lag mvba_latency
-      [watched_slot] target_trace.
-  Proof using Type EqDecision1.
-    intros Hsource_exec Htarget_exec Hsafety Henv Hsteps Htarget_env.
-    eapply
-      (mcp_liveness_property_from_watched_fast_block_causality
-         cadence_concrete_fast_metablock_merge_usable).
-    {
-      exact Htarget_exec.
-    }
-    {
-      exact Htarget_env.
-    }
-    {
-      intros s Hin.
-      simpl in Hin.
-      destruct Hin as [Hs | Hin].
-      2: {
-        contradiction.
-      }
-      subst s.
-      eapply cadence_projected_fast_block_honest_vote_causality.
-      {
-        exact Hsource_exec.
-      }
-      {
-        exact Hsafety.
-      }
-      {
-        exact (cadence_public_liveness_mvba_proposal_source Henv).
-      }
-      {
-        exact Hsteps.
-      }
-    }
   Qed.
 
   (**
@@ -36953,14 +37277,18 @@ Section CadencePublicLiveness.
     chorus' = chorus.
   Proof.
     intros Hopen Hno_log.
-    unfold cadence_open_chorus_slot in Hopen.
+    unfold cadence_open_chorus_slot, honest_open_slot_handler in Hopen.
     destruct (slot_opened s chorus || slot_resolved s chorus).
     {
       inversion Hopen; subst.
       reflexivity.
     }
     destruct
-      (finalization_certificate_for s
+      (ready_finalization_certificate_for
+         validators cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries cadence_valid_commit_vote
+         cadence_valid_fast_commit_certificate
+         s (open_slot_and_skip_lower s chorus)
          (mls_finalization_certificates
             (open_slot_and_skip_lower s chorus))) as [cert|].
     {
@@ -36969,8 +37297,18 @@ Section CadencePublicLiveness.
            validators cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
           cadence_valid_commit_vote
-           cadence_valid_fast_commit_certificate cert);
-        inversion Hopen; subst; discriminate Hno_log.
+           cadence_valid_fast_commit_certificate cert).
+      {
+        destruct
+          (retained_finalization_recovery_ready
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries cadence_valid_commit_vote
+             cadence_valid_fast_commit_certificate cert
+             (open_slot_and_skip_lower s chorus));
+          unfold finalize_retained_certificate, emit_finalization_outputs in Hopen;
+          inversion Hopen; subst; discriminate Hno_log.
+      }
+      inversion Hopen; subst; discriminate Hno_log.
     }
     inversion Hopen; subst; discriminate Hno_log.
   Qed.
@@ -36996,7 +37334,7 @@ Section CadencePublicLiveness.
       last_log_slot_number (mls_log chorus').
   Proof.
     intros Hopen.
-    unfold cadence_open_chorus_slot in Hopen.
+    unfold cadence_open_chorus_slot, honest_open_slot_handler in Hopen.
     destruct (slot_opened s chorus || slot_resolved s chorus).
     {
       inversion Hopen; subst.
@@ -37012,7 +37350,10 @@ Section CadencePublicLiveness.
       apply mcp_liveness_open_slot_and_skip_lower_log_monotone.
     }
     destruct
-      (finalization_certificate_for s
+      (ready_finalization_certificate_for
+         validators cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries cadence_valid_commit_vote
+         cadence_valid_fast_commit_certificate s opened_state
          (mls_finalization_certificates opened_state)) as [cert|].
     {
       destruct
@@ -37022,6 +37363,15 @@ Section CadencePublicLiveness.
           cadence_valid_commit_vote
            cadence_valid_fast_commit_certificate cert).
       {
+        destruct
+          (retained_finalization_recovery_ready
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries cadence_valid_commit_vote
+             cadence_valid_fast_commit_certificate cert opened_state).
+        2: {
+          inversion Hopen; subst; clear Hopen.
+          exact Hopened_monotone.
+        }
         unfold finalize_retained_certificate in Hopen.
         destruct
           (@emit_finalization_outputs
@@ -37522,11 +37872,13 @@ Section CadencePublicLiveness.
          now me src msg st st' outputs sent slot_no Hhandler Hcompleted)
       as Hsource.
     destruct Hsource as
-      [[s [mb [cert Hmessage]]]
+      [[chunk Hmessage] | [[vote Hmessage]
+      | [[s [mb [cert Hmessage]]]
       | [[commit_vote Hmessage]
-        | [[s [entries [cert Hmessage]]]
-          | [[fallback_vote Hmessage]
-            | [s [entries [cert Hmessage]]]]]]].
+      | [[s [entries [cert Hmessage]]]
+      | [[fallback_vote Hmessage]
+      | [[s [entries [cert Hmessage]]]
+      | [cert [chunks Hmessage]]]]]]]]].
     all:
       pose proof
         (@mcp_liveness_honest_net_handler_effective
@@ -37548,6 +37900,16 @@ Section CadencePublicLiveness.
            st st' outputs sent eq_refl Hmessage Hhandler)
         as Heffective.
     {
+      eapply (mcp_honest_net_handler_chunk_completed_log_contains
+        validators network_delta phase_gap);
+        try eassumption.
+      exact (acs_slot_at conductor_config).
+    }
+    {
+      eapply mcp_honest_net_handler_vote_completed_log_contains;
+        eassumption.
+    }
+    {
       eapply mcp_honest_net_handler_commit_completed_log_contains;
         eassumption.
     }
@@ -37564,7 +37926,11 @@ Section CadencePublicLiveness.
         mcp_honest_net_handler_fallback_commit_vote_completed_log_contains;
         eassumption.
     }
-    eapply mcp_honest_net_handler_fallback_commit_qc_completed_log_contains;
+    {
+      eapply mcp_honest_net_handler_fallback_commit_qc_completed_log_contains;
+        eassumption.
+    }
+    eapply mcp_honest_net_handler_recovery_bundle_completed_log_contains;
       eassumption.
   Qed.
 
@@ -37639,11 +38005,13 @@ Section CadencePublicLiveness.
          Hhandler Hcompleted)
       as Hsource.
     destruct Hsource as
-      [[s [mb [cert Hmessage]]]
+      [[chunk Hmessage] | [[vote Hmessage]
+      | [[s [mb [cert Hmessage]]]
       | [[commit_vote Hmessage]
-        | [[s [entries [cert Hmessage]]]
-          | [[fallback_vote Hmessage]
-            | [s [entries [cert Hmessage]]]]]]].
+      | [[s [entries [cert Hmessage]]]
+      | [[fallback_vote Hmessage]
+      | [[s [entries [cert Hmessage]]]
+      | [cert [chunks Hmessage]]]]]]]]].
     all:
       pose proof
         (@mcp_liveness_honest_net_handler_effective
@@ -37665,6 +38033,16 @@ Section CadencePublicLiveness.
            st st' outputs sent eq_refl Hmessage Hhandler)
         as Heffective.
     {
+      eapply (mcp_honest_net_handler_chunk_completed_log_contains_retained_vector
+        validators network_delta phase_gap);
+        try eassumption.
+      exact (acs_slot_at conductor_config).
+    }
+    {
+      eapply mcp_honest_net_handler_vote_completed_log_contains_retained_vector;
+        eassumption.
+    }
+    {
       eapply mcp_honest_net_handler_commit_completed_log_contains_retained_vector;
         eassumption.
     }
@@ -37683,8 +38061,13 @@ Section CadencePublicLiveness.
         mcp_honest_net_handler_fallback_commit_vote_completed_log_contains_retained_vector;
         eassumption.
     }
+    {
+      eapply
+        mcp_honest_net_handler_fallback_commit_qc_completed_log_contains_retained_vector;
+        eassumption.
+    }
     eapply
-      mcp_honest_net_handler_fallback_commit_qc_completed_log_contains_retained_vector;
+      mcp_honest_net_handler_recovery_bundle_completed_log_contains_retained_vector;
       eassumption.
   Qed.
 
@@ -38640,6 +39023,26 @@ Section CadencePublicLiveness.
     mcp_completed_output_count outputs <= 1.
   Proof.
     intros Hhandler_source.
+    assert (Hretry_count :
+      forall s (state : McpLocalStateT) outs state' packets,
+        retry_retained_finalization
+          (MvbaCert:=MvbaCert)
+          validators recover_proposals cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries cadence_valid_commit_vote
+          cadence_valid_fast_commit_certificate s state =
+            (outs, state', packets) ->
+        mcp_completed_output_count outs <= 1).
+    {
+      intros s state outs state' packets Hretry.
+      unfold retry_retained_finalization in Hretry.
+      repeat match type of Hretry with
+      | context [if ?guard then _ else _] => destruct guard
+      | context [match ?value with _ => _ end] => destruct value
+      end;
+        inversion Hretry; subst;
+        cbn [finalize_retained_certificate emit_finalization_outputs
+             mcp_completed_output_count]; lia.
+    }
     pose proof Hhandler_source as Hhandler.
     unfold honest_net_handler in Hhandler.
     pose proof (effective_received_message_ordinary src msg) as Hordinary.
@@ -38659,10 +39062,15 @@ Section CadencePublicLiveness.
       | fallback_vote
       | fallback_commit_vote
       | fallback_qc_slot fallback_entries fallback_cert
+      | recovery_cert recovery_chunks
       | commit_slot commit_mb commit_cert
       | replay_src replay_msg];
       simpl in Hordinary; try contradiction;
       cbn [honest_protocol_message_handler] in Hhandler.
+    all:
+      unfold continue_after_chunk_progress,
+        process_retained_finalization_certificate,
+        finalize_retained_certificate, emit_finalization_outputs in Hhandler.
     all:
       repeat match goal with
       | H : context [if ?guard then _ else _] |- _ =>
@@ -38670,27 +39078,67 @@ Section CadencePublicLiveness.
       | H : context [match ?value with _ => _ end] |- _ =>
           destruct value eqn:?; cbn in H
       end.
-    all: try (inversion Hhandler).
+    all: try (inversion Hhandler; subst).
     all: try rewrite mcp_completed_output_count_app.
     all: try rewrite cadence_public_speculative_output_completed_count.
     all: try (cbn [mcp_completed_output_count]; lia).
     all:
-      enough (mcp_completed_output_count outputs = 0) by lia;
-      apply mcp_completed_output_count_zero_from_no_completed;
-      intros slot_no Hin;
-      pose proof Hin as Hsource;
-      eapply mcp_honest_net_handler_completed_output_message_source
-        in Hsource; [| exact Hhandler_source];
-      destruct Hsource as
-        [[source_s [source_mb [source_mvba_cert Hsource]]]
-        | [[source_commit_vote Hsource]
-          | [[source_qc_s [source_entries [source_cert Hsource]]]
-            | [[source_fallback_commit_vote Hsource]
-              | [source_fallback_s
-                   [source_fallback_entries
-                     [source_fallback_cert Hsource]]]]]]];
-      rewrite <- Heffective_msg in Hsource;
-      discriminate.
+      repeat match goal with
+      | H : retry_retained_finalization _ _ _ _ _ _ _ _ =
+              (?outs, _, _) |- _ =>
+          let Hcount := fresh "Hrecovery_count" in
+          pose proof (Hretry_count _ _ _ _ _ H) as Hcount; clear H
+      | H : process_fast_metablock_and_due_mvba
+              _ _ _ _ _ _ _ _ _ ?v ?t ?s ?mb ?state =
+                (_, ?outs, _) |- _ =>
+          let Hzero := fresh "Hfast_count" in
+          assert (Hzero : mcp_completed_output_count outs = 0) by
+            (apply mcp_completed_output_count_zero_from_no_completed;
+             intro slot_no;
+             pose proof
+               (@process_fast_metablock_and_due_mvba_no_completed_output
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCertT MvbaCert _ _ _
+                  validators phase_gap
+                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                  decrypt_share recover_proposals fallback_decoded_root
+                  cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+                  cadence_validator_sign_fallback_slot
+                  cadence_validator_sign_commit_entries
+                  valid_vote_message cadence_valid_fast_metablock
+                  cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+                  cadence_valid_fallback_vote cadence_valid_mvba_input
+                  cadence_try_fast_metablock cadence_try_fast_commit_certificate
+                  cadence_try_fallback_metablock
+                  v t s mb state slot_no) as Hno;
+             rewrite H in Hno; exact Hno);
+          clear H
+      | H : slot_phase_step
+              _ _ _ _ _ _ _ _ _ _ _ _ ?v ?t ?s ?state =
+                (?outs, _, _) |- _ =>
+          let Hzero := fresh "Hphase_count" in
+          assert (Hzero : mcp_completed_output_count outs = 0) by
+            (apply mcp_completed_output_count_zero_from_no_completed;
+             intro slot_no;
+             pose proof
+               (@slot_phase_step_no_completed_output
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCertT MvbaCert _
+                  validators phase_gap
+                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                  decrypt_share fallback_decoded_root
+                  cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+                  cadence_validator_sign_fallback_slot cadence_valid_fast_metablock
+                  cadence_valid_mvba_input cadence_try_fallback_metablock
+                  v t s state slot_no) as Hno;
+             rewrite H in Hno; exact Hno);
+          clear H
+      end.
+    all:
+      repeat match goal with
+      | H : (_, _) = (_, _) |- _ => inversion H; clear H; subst
+      end;
+      lia.
   Qed.
 
   Lemma cadence_public_net_handler_completed_output_unique
@@ -40433,17 +40881,19 @@ Section CadencePublicLiveness.
   Qed.
 
   (** The transitive logical assumptions reported by Rocq are shown below.
-      The protocol, network, ACS, MVBA, cryptographic, and erasure-coding
-      premises are universally quantified fields of the public statement, so
-      they do not appear as global axioms in this audit.
+      Rechecked after the causal share-release recovery proof was completed.
+      Protocol configuration and the network, ACS, MVBA, cryptographic, and
+      erasure-coding contracts are universally quantified in the public
+      statement, so they do not appear as global axioms in this audit.
 
 <<
+Set Printing Fully Qualified.
 Print Assumptions cadence_public_liveness_target_holds.
 Axioms:
 Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
   forall (U : Type) (p : U) (Q : U -> Type)
     (x : Q p) (h : p = p),
-    x = eq_rect p Q x p h
+    x = Corelib.Init.Logic.eq_rect p Q x p h
 Stdlib.Logic.Classical_Prop.classic :
   forall P : Prop, P \/ ~ P
 
@@ -40452,7 +40902,7 @@ Axioms:
 Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
   forall (U : Type) (p : U) (Q : U -> Type)
     (x : Q p) (h : p = p),
-    x = eq_rect p Q x p h
+    x = Corelib.Init.Logic.eq_rect p Q x p h
 Stdlib.Logic.Classical_Prop.classic :
   forall P : Prop, P \/ ~ P
 >>
