@@ -13146,6 +13146,330 @@ Section CadencePublicLiveness.
     post-GST corollary below, [open_cutoff] may follow an opening whose
     configured slot start is before GST.
   *)
+  (** Every emitted honest first-round vote uses the immutable snapshot of
+      that slot.  The final projected state therefore identifies its complete
+      payload, including verifier-accepted chunks, without any delivery-order
+      premise. *)
+  Lemma cadence_public_first_round_vote_final_snapshot
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace : list
+        (@timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (ev : CadencePublicEventT) (packet : CadencePublicPacketT)
+      (vote : VoteMessageT) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    node_is_honest (tp_sender packet) = true ->
+    In ev source_trace ->
+    In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgVote vote) ->
+    vote_message_slot vote = watched_slot ->
+    exists st,
+      tn_state target_net (tp_sender packet) = McpHonestState st /\
+      vote = vote_message_for
+        decrypt_share cadence_validator_sign_entry
+        (tp_sender packet) watched_slot (get_slot_state watched_slot st) /\
+      List.forallb valid_chunk_message (vote_message_chunks vote) = true.
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hprojects Hhonest Hev Hpacket
+      Hbody Hslot.
+    destruct
+      (cadence_initialized_honest_first_round_packet_snapshot_source
+        validator_private_key sign byzantine_handlers
+        (tr:=source_trace) (net:=source_net) ev packet (vote:=vote)
+        Hsource_exec Hhonest Hev Hpacket Hbody)
+      as (pre & post & net_before & net_after & st_before & st_after
+        & slot_state & Htr & Hprefix & Hstep & Hsuffix
+        & Hstate_before & Hstate_after & Hvote & Hvoter & Hsent & Hsnapshot).
+    destruct
+      (cadence_timed_step_star_honest_vote_snapshot_sticky
+        validator_private_key sign byzantine_handlers
+        (net:=net_after) (net':=source_net) (tr:=post)
+        (tp_sender packet) (vote_message_slot vote)
+        (st:=st_after) Hsuffix Hstate_after Hsent)
+      as (source_final & Hsource_final & _Hsent_final & Hsnapshot_final).
+    destruct
+      (mcp_liveness_initialized_honest_local_chunks_valid
+        (tr:=target_trace) (net:=target_net)
+        (v:=tp_sender packet) Htarget_exec Hhonest)
+      as (target_final & Htarget_final & Hvalid_final).
+    pose proof
+      (cadence_projected_states Hprojects (tp_sender packet)) as Hnode.
+    assert (Hslot_projects :
+      get_slot_state watched_slot (cls_chorus source_final) =
+      get_slot_state watched_slot target_final).
+    {
+      pose proof
+        (@eq_ind _ _
+          (fun source => cadence_node_state_projects
+            (source_trace:=source_trace) (watched_slot:=watched_slot)
+            [] (tp_sender packet) source
+            (tn_state target_net (tp_sender packet)))
+          Hnode _ Hsource_final) as Hnode_source.
+      pose proof
+        (@eq_ind _ _
+          (fun target => cadence_node_state_projects
+            (source_trace:=source_trace) (watched_slot:=watched_slot)
+            [] (tp_sender packet) (CadenceHonestNodeState source_final)
+            target)
+          Hnode_source _ Htarget_final) as Hnode_final.
+      inversion Hnode_final; subst.
+      eapply cadence_projected_slot_state; eassumption.
+    }
+    assert (Hcanonical :
+      vote = vote_message_for
+        decrypt_share cadence_validator_sign_entry
+        (tp_sender packet) watched_slot
+        (get_slot_state watched_slot target_final)).
+    {
+      rewrite Hvote, Hslot.
+      apply cadence_vote_message_for_chunks_ext.
+      rewrite <- Hslot_projects, <- Hslot.
+      symmetry.
+      etransitivity; eassumption.
+    }
+    exists target_final.
+    split; [exact Htarget_final |].
+    split; [exact Hcanonical |].
+    rewrite Hcanonical.
+    unfold vote_message_for.
+    cbn [vote_message_chunks].
+    apply List.forallb_forall.
+    intros chunk Hchunk.
+    unfold chunks_for_vote in Hchunk.
+    apply List.filter_In in Hchunk.
+    destruct (Hvalid_final watched_slot) as [_ Hsnapshot_valid].
+    rewrite List.forallb_forall in Hsnapshot_valid.
+    apply Hsnapshot_valid.
+    exact (proj1 Hchunk).
+  Qed.
+
+  (** An honest signature in an MVBA-carried FastQC comes from that
+      validator's first-round vote.  Its positive entry has a valid assigned
+      chunk in the frozen payload; MVBA is not assumed to supply that chunk. *)
+  Lemma cadence_public_mvba_fast_qc_honest_vote_chunk
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace : list
+        (@timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (callback : CadencePublicEventT) (receiver : Validator)
+      (now : LocalTime) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (proposer : Validator) (entry : EntryT) (votes : list SignedEntryT)
+      (signed : SignedEntryT) (root : Root) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    CadenceSafetyEnvironment registered_signer source_trace source_net ->
+    In callback source_trace ->
+    @event_input CadencePublicTimedParamsT
+      receiver (CInputMvbaDecision now s mb cert) callback ->
+    In (proposer, EvidenceFastQC entry votes) (metablock_evidence mb) ->
+    fast_qc_valid validators cadence_validator_sign_entry entry votes = true ->
+    entry_slot entry = watched_slot ->
+    entry_root entry = Some root ->
+    In signed votes ->
+    node_is_honest (signed_entry_voter signed) = true ->
+    exists st chunk,
+      tn_state target_net (signed_entry_voter signed) = McpHonestState st /\
+      In chunk (vote_message_chunks
+        (vote_message_for decrypt_share cadence_validator_sign_entry
+          (signed_entry_voter signed) watched_slot
+          (get_slot_state watched_slot st))) /\
+      valid_chunk_message chunk = true /\
+      chunk_matches_entry_for_recipient
+        entry (signed_entry_voter signed) chunk = true.
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hprojects Hsafety Hcallback Hinput
+      Hevidence Hqc Hentry_slot Hroot Hsigned Hhonest.
+    destruct
+      (cadence_fast_qc_valid_facts
+        validators validator_private_key sign entry votes Hqc)
+      as [_Hcount [_Hunique Hall]].
+    apply Forall_forall with (x:=signed) in Hall; [|exact Hsigned].
+    destruct Hall as [_Hmember [_Hentry Hsignature]].
+    assert (Hsignature_safe :
+      cadence_concrete_signature_safe source_trace (te_time callback)
+        (signed_entry_signature signed)).
+    {
+      eapply metablock_fast_qc_signature_safe.
+      {
+        eapply cadence_public_mvba_preserves_signatures;
+          [exact Hsafety | exact Hcallback | exact Hinput | reflexivity].
+      }
+      { exact Hevidence. }
+      { exact Hsigned. }
+    }
+    assert (Horigin :
+      cadence_honest_signature_sent_by_time source_trace (te_time callback)
+        (signed_entry_voter signed) (SignFirstRoundEntryPayload entry)
+        (signed_entry_signature signed)).
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      { exact (cadence_public_validator_keys_registered Hsafety). }
+      { exact (cadence_public_signature_binding Hsafety). }
+      { exact Hhonest. }
+      { exact Hsignature_safe. }
+      { exact Hsignature. }
+    }
+    destruct (cadence_honest_first_round_signature_origin Horigin)
+      as (ev & packet & vote & original
+        & Hev & _Htime & Hpacket & Hsender & Hbody & _Hvoter
+        & Horiginal & _Horiginal_voter & Horiginal_entry & _Hsignature).
+    assert (Hsender_honest : node_is_honest (tp_sender packet) = true).
+    { rewrite Hsender. exact Hhonest. }
+    destruct
+      (cadence_initialized_honest_first_round_packet_snapshot_source
+        validator_private_key sign byzantine_handlers
+        (tr:=source_trace) (net:=source_net) ev packet (vote:=vote)
+        Hsource_exec Hsender_honest Hev Hpacket Hbody)
+      as (pre & post & before & after & st_before & st_after & slot_state
+        & _Htr & _Hprefix & _Hstep & _Hsuffix
+        & _Hbefore & _Hafter & Hvote & _Hvoter' & _Hsent & _Hsnapshot).
+    assert (Hslot : vote_message_slot vote = watched_slot).
+    {
+      assert (Hcarried :
+        entry_slot (signed_entry_entry original) = vote_message_slot vote).
+      {
+        eapply cadence_vote_message_for_entry_slot.
+        rewrite <- Hvote.
+        exact Horiginal.
+      }
+      rewrite Horiginal_entry, Hentry_slot in Hcarried.
+      symmetry; exact Hcarried.
+    }
+    destruct
+      (cadence_public_first_round_vote_final_snapshot
+        (source_trace:=source_trace) (source_net:=source_net)
+        (watched_slot:=watched_slot)
+        (target_trace:=target_trace) (target_net:=target_net)
+        ev packet (vote:=vote)
+        Hsource_exec Htarget_exec Hprojects Hsender_honest
+        Hev Hpacket Hbody Hslot)
+      as (st & Hstate & Hcanonical & Hvalid).
+    assert (Hpositive :
+      entry_root (signed_entry_entry original) = Some root).
+    { rewrite Horiginal_entry. exact Hroot. }
+    destruct
+      (mcp_reactive_positive_vote_entry_has_assigned_chunk
+        decrypt_share cadence_validator_sign_entry
+        (tp_sender packet) watched_slot (get_slot_state watched_slot st)
+        original (root:=root))
+      as (chunk & Hin & Hmatch).
+    {
+      exact (@eq_ind _ vote
+        (fun v => In original (vote_message_entries v))
+        Horiginal _ Hcanonical).
+    }
+    { exact Hpositive. }
+    exists st, chunk.
+    split.
+    { rewrite <- Hsender. exact Hstate. }
+    split.
+    { rewrite <- Hsender. exact Hin. }
+    split.
+    {
+      rewrite List.forallb_forall in Hvalid.
+      apply Hvalid.
+      rewrite Hcanonical.
+      exact Hin.
+    }
+    rewrite <- Horiginal_entry, <- Hsender.
+    exact Hmatch.
+  Qed.
+
+  Lemma cadence_public_projected_sent_vote_final_snapshot
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace : list
+        (@timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (packet : @timed_packet
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (vote : VoteMessageT) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+        (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest (tp_sender packet) = true ->
+    sent_in_trace packet target_trace ->
+    tp_body packet = MMsgVote vote ->
+    vote_message_slot vote = watched_slot ->
+    exists st,
+      tn_state target_net (tp_sender packet) = McpHonestState st /\
+      vote = vote_message_for decrypt_share cadence_validator_sign_entry
+        (tp_sender packet) watched_slot (get_slot_state watched_slot st) /\
+      List.forallb valid_chunk_message (vote_message_chunks vote) = true.
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hprojects Hsteps Hhonest Hsent Hbody Hslot.
+    assert (Hwatched :
+      mcp_message_for_slot watched_slot (tp_body packet) = true).
+    {
+      rewrite Hbody.
+      unfold mcp_message_for_slot.
+      cbn [mcp_message_slot].
+      apply bool_decide_eq_true_2.
+      exact Hslot.
+    }
+    destruct
+      (cadence_projected_trace_target_sent_packet
+        (target_packet:=packet) Hsteps Hsent Hwatched)
+      as (source_packet & Hsource_sent & Hpacket_projects).
+    destruct Hsource_sent as (ev & Hev & Hsource_packet).
+    destruct Hpacket_projects as
+      (Hsender & _Hsrc & _Hdst & _Htime & Hsource_body & _Hwatched).
+    pose proof (eq_trans Hsource_body (f_equal CMsgChorus Hbody))
+      as Hsource_vote_body.
+    assert (Hsource_honest : node_is_honest (tp_sender source_packet) = true).
+    { exact (eq_trans (f_equal node_is_honest (eq_sym Hsender)) Hhonest). }
+    destruct
+      (cadence_public_first_round_vote_final_snapshot
+        (source_trace:=source_trace) (source_net:=source_net)
+        (watched_slot:=watched_slot)
+        (target_trace:=target_trace) (target_net:=target_net)
+        ev source_packet (vote:=vote)
+        Hsource_exec Htarget_exec Hprojects Hsource_honest
+        Hev Hsource_packet Hsource_vote_body Hslot)
+      as (st & Hstate & Hvote & Hvalid).
+    exists st.
+    exact (@eq_ind _ (tp_sender source_packet)
+      (fun sender =>
+        tn_state target_net sender = McpHonestState st /\
+        vote = vote_message_for decrypt_share cadence_validator_sign_entry
+          sender watched_slot (get_slot_state watched_slot st) /\
+        List.forallb valid_chunk_message (vote_message_chunks vote) = true)
+      (conj Hstate (conj Hvote Hvalid)) _ (eq_sym Hsender)).
+  Qed.
+
   Lemma cadence_public_projected_one_shot_slot_completed_by_cutoff
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (open_cutoff : GlobalTime)
