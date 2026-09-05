@@ -1442,23 +1442,29 @@ Section McpTheoremStatements.
     and the re-encoded per-recipient chunks.
 
     This predicate is an internal interface between the generic Chorus
-    liveness proof and the closed Cadence proof.  The public theorem derives it
-    from concrete fallback-QC validation, signature provenance, the honest
-    fallback handler, and the DA re-encoding contract; it is not a public
-    environment assumption.
+    liveness proof and the closed Cadence proof.  It applies only to callbacks
+    at or after [callback_start], the proof's recovery cutoff.  Earlier
+    callbacks can precede chunk delivery and leave a pending decision in the
+    handler.  Negative entries need no chunks.  The obligation is to derive
+    this predicate from certificate provenance and the timed handlers; it is
+    not a public environment assumption.
   *)
   Definition mcp_mvba_fallback_chunk_causality_for_slot
-      (GST network_delay : nat)
+      (GST network_delay callback_start : nat)
       (tr : list McpEventT) (watched_slot : SlotT) : Prop :=
     forall callback sender mb cert,
       In callback tr ->
+      callback_start <= te_time callback ->
       @event_input McpTimedParamsT
         sender (MInputMvbaDecision watched_slot mb cert) callback ->
+      honest_node sender ->
       valid_mvba_input mb = true ->
+      metablock_slot mb = watched_slot ->
       length (metablock_evidence mb) <= length validators /\
-      forall proposer entry votes dst,
+      forall proposer entry votes root dst,
         In (proposer, EvidenceFallbackQC entry votes)
           (metablock_evidence mb) ->
+        entry_root entry = Some root ->
         In dst validators ->
         exists source_event source_packet chunk,
           In source_event tr /\

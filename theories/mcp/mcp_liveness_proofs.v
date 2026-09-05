@@ -96594,7 +96594,9 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_mvba_fallback_chunk_causality_for_slot
-      GST network_delta tr s ->
+      GST network_delta
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -96789,7 +96791,8 @@ Section McpLivenessProofs.
       { exact Hproposal_before. }
     }
     destruct
-      (Hchunk_causality ev sender mb cert Hev_in Hinput Hvalid_mb)
+      (Hchunk_causality ev sender mb cert Hev_in Hev_lower Hinput
+         Hsender_honest Hvalid_mb Hslot_mb)
       as [Hevidence_bound Hchunk_sources].
     assert
       (Havailable :
@@ -96804,7 +96807,7 @@ Section McpLivenessProofs.
     {
       intros proposer entry votes root Hevidence Hroot.
       destruct
-        (Hchunk_sources proposer entry votes sender Hevidence
+        (Hchunk_sources proposer entry votes root sender Hevidence Hroot
            (validators_all sender))
         as [source_event [source_packet [chunk
           [Hsource_event_in [Hsource_time
@@ -97067,7 +97070,7 @@ Section McpLivenessProofs.
       assert (Hentry_slot : entry_slot entry = s).
       {
         destruct
-          (Hchunk_sources proposer entry votes sender Hevidence
+          (Hchunk_sources proposer entry votes root sender Hevidence Hroot
              (validators_all sender))
           as [source_event [source_packet [source_chunk
             [_Hsource_event_in [_Hsource_time
@@ -98719,7 +98722,9 @@ Section McpLivenessProofs.
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
-      GST network_delta tr s ->
+      GST network_delta
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -98918,7 +98923,9 @@ Section McpLivenessProofs.
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
-      GST network_delta tr s ->
+      GST network_delta
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -99141,7 +99148,9 @@ Section McpLivenessProofs.
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
-      GST network_delta tr s ->
+      GST network_delta
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -100063,7 +100072,9 @@ Section McpLivenessProofs.
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
-      GST network_delta tr s ->
+      GST network_delta
+      (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+      tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -103823,7 +103834,9 @@ Section McpLivenessProofs.
            conductor_open_lag timer_lag mvba_latency s)
         s mb ->
       mcp_mvba_fallback_chunk_causality_for_slot
-        GST network_delta tr s /\
+        GST network_delta
+        (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
+        tr s /\
       mcp_liveness_recovery_chunk_delivery_witnesses
         tr
         (slot_start network_delta s + conductor_open_lag)
