@@ -13470,6 +13470,207 @@ Section CadencePublicLiveness.
       (conj Hstate (conj Hvote Hvalid)) _ (eq_sym Hsender)).
   Qed.
 
+  (** The timer-generated vote is delivered and processed by the bounded
+      cutoff, even when opening and packet arrival are reordered.  Its payload
+      is the same immutable payload identified by honest signature provenance. *)
+  Lemma cadence_public_honest_vote_processed_by
+      (GST timer_lag open_cutoff cutoff : nat)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace : list
+        (@timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (sender receiver : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+        (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    McpLocalTimerClockEnvironment
+      timer_lag [watched_slot] target_trace (tn_time target_net) ->
+    @same_contents_reliable_delivery_across_gst
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      GST network_delta
+      (fun p => mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) [watched_slot])
+      target_trace (tn_time target_net) ->
+    node_is_honest sender = true ->
+    node_is_honest receiver = true ->
+    (forall v,
+      node_is_honest v = true ->
+      exists ev,
+        In ev target_trace /\
+        mcp_open_slot_input_event v watched_slot ev /\
+        mcp_event_outputs v (MOutputOpened watched_slot) ev /\
+        te_time ev <= open_cutoff) ->
+    (forall v opened,
+      node_is_honest v = true ->
+      mcp_slot_opened_by_time target_trace (tn_time target_net) v opened ->
+      mcp_slot_in_schedule (acs_slot_at conductor_config) opened) ->
+    (forall v,
+      node_is_honest v = true ->
+      ~ mcp_slot_completed_by_time
+        target_trace cutoff v (slot_number watched_slot)) ->
+    (forall v,
+      node_is_honest v = true ->
+      ~ mcp_slot_skipped_by_time
+        target_trace cutoff v (slot_number watched_slot)) ->
+    (forall s st,
+      valid_vote_message sender
+        (vote_message_for decrypt_share cadence_validator_sign_entry sender s st)
+        = true) ->
+    reliable_delivery_deadline GST network_delta
+      (Nat.max open_cutoff
+        (mcp_timer_deadline network_delta phase_gap clock_epsilon
+          (MTimerVote watched_slot) + clock_epsilon) + timer_lag) <= cutoff ->
+    cutoff <= tn_time target_net ->
+    exists st vote ev,
+      tn_state target_net sender = McpHonestState st /\
+      vote = vote_message_for decrypt_share cadence_validator_sign_entry
+        sender watched_slot (get_slot_state watched_slot st) /\
+      vote_message_slot vote = watched_slot /\
+      vote_message_voter vote = sender /\
+      valid_vote_message sender vote = true /\
+      mcp_reactive_vote_processing_event target_trace target_net receiver vote ev /\
+      te_time ev <= cutoff.
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hprojects Hsteps Hclock Hreliable
+      Hsender_honest Hreceiver_honest Hopened Hscheduled
+      Hnot_completed Hnot_skipped Hvotes_verify Hbudget Hhorizon.
+    destruct (Hopened sender Hsender_honest)
+      as (send_open & Hsend_open & Hsend_input & Hsend_output & Hsend_time).
+    destruct (Hopened receiver Hreceiver_honest)
+      as (recv_open & Hrecv_open & Hrecv_input & Hrecv_output & Hrecv_time).
+    set (send_bound :=
+      Nat.max (te_time send_open)
+        (mcp_timer_deadline network_delta phase_gap clock_epsilon
+          (MTimerVote watched_slot) + clock_epsilon) + timer_lag).
+    assert (Hsend_delivery :
+      reliable_delivery_deadline GST network_delta send_bound <= cutoff).
+    {
+      eapply Nat.le_trans; [|exact Hbudget].
+      unfold reliable_delivery_deadline, send_bound.
+      apply Nat.add_le_mono_r, Nat.max_le_compat_l.
+      apply Nat.add_le_mono_r, Nat.max_le_compat_r.
+      exact Hsend_time.
+    }
+    assert (Hsend_cutoff : send_bound <= cutoff).
+    {
+      unfold reliable_delivery_deadline in Hsend_delivery.
+      lia.
+    }
+    destruct
+      (mcp_reactive_open_honest_vote_packet_sent
+        (slot_at:=acs_slot_at conductor_config)
+        (timer_lag:=timer_lag) (watched_slots:=[watched_slot])
+        (tr:=target_trace) (net:=target_net) (v:=sender)
+        watched_slot receiver send_open (progress_cutoff:=cutoff)
+        Htarget_exec Hclock Hsender_honest (or_introl eq_refl)
+        Hsend_open Hsend_input Hsend_output
+        (fun opened => Hscheduled sender opened Hsender_honest)
+        (Hnot_completed sender Hsender_honest)
+        (Hnot_skipped sender Hsender_honest)
+        Hsend_cutoff Hhorizon Hvotes_verify (validators_all receiver))
+      as (send_ev & packet & vote & slot_state
+        & Hsend_ev & Hsent & Hpacket & Hsender & Hsrc & Hdst
+        & Hbody & _Hvote & Hslot & Hvoter & Hvalid
+        & Hsent_at & _Hlocal_deadline & Hsend_upper).
+    assert (Hpacket_honest : node_is_honest (tp_sender packet) = true).
+    { rewrite Hsender. exact Hsender_honest. }
+    destruct
+      (cadence_public_projected_sent_vote_final_snapshot
+        (source_trace:=source_trace) (source_net:=source_net)
+        (watched_slot:=watched_slot)
+        (target_trace:=target_trace) (target_net:=target_net)
+        (packet:=packet) (vote:=vote)
+        Hsource_exec Htarget_exec Hprojects Hsteps Hpacket_honest
+        Hsent Hbody Hslot)
+      as (st & Hstate & Hcanonical & _Hchunks_valid).
+    assert (Hpacket_reliable :
+      mcp_reliable_packet packet /\
+      In (mcp_message_slot (tp_body packet)) [watched_slot]).
+    {
+      split.
+      { split; [exact Hpacket_honest |].
+        rewrite Hdst. exact Hreceiver_honest. }
+      { rewrite Hbody. cbn [mcp_message_slot].
+        rewrite Hslot. simpl; auto. }
+    }
+    assert (Hpacket_deadline :
+      reliable_delivery_deadline GST network_delta (tp_sent_at packet) <= cutoff).
+    {
+      eapply Nat.le_trans; [|exact Hsend_delivery].
+      unfold reliable_delivery_deadline.
+      apply Nat.add_le_mono_r, Nat.max_le_compat_l.
+      rewrite Hsent_at.
+      exact Hsend_upper.
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+        Htarget_exec Hreliable Hsent Hpacket_reliable
+        (Nat.le_trans _ _ _ Hpacket_deadline Hhorizon))
+      as (delivered & delivery & outputs & packets
+        & Hsame & Hdelivery & Hkind & Hdelivery_time).
+    destruct Hsame as (_Hsame_sender & _Hsame_src & Hsame_dst
+      & Hsame_body & _Hsame_time).
+    assert (Hdelivered_body : tp_body delivered = MMsgVote vote).
+    { exact (eq_trans (eq_sym Hsame_body) Hbody). }
+    assert (Hraw :
+      mcp_reactive_vote_delivery target_trace watched_slot receiver sender delivery).
+    {
+      exists vote, delivered, outputs, packets.
+      repeat split; try assumption.
+      exact (eq_trans (eq_sym Hsame_dst) Hdst).
+    }
+    assert (Hreplay_budget :
+      reliable_delivery_deadline GST network_delta (te_time recv_open) <= cutoff).
+    {
+      eapply Nat.le_trans; [|exact Hbudget].
+      unfold reliable_delivery_deadline.
+      apply Nat.add_le_mono_r, Nat.max_le_compat_l.
+      eapply Nat.le_trans; [exact Hrecv_time |].
+      eapply Nat.le_trans; [apply Nat.le_max_l |apply Nat.le_add_r].
+    }
+    destruct
+      (mcp_reactive_vote_delivery_has_processing_event
+        (slot_at:=acs_slot_at conductor_config)
+        (GST:=GST) (cutoff:=cutoff)
+        (tr:=target_trace) (net:=target_net) (s:=watched_slot)
+        (receiver:=receiver) (sender:=sender) (ev_delivery:=delivery)
+        [watched_slot] recv_open Htarget_exec Hreliable Hreceiver_honest
+        (or_introl eq_refl) Hraw Hrecv_open Hrecv_input Hrecv_output
+        (fun opened => Hscheduled receiver opened Hreceiver_honest)
+        (Hnot_completed receiver Hreceiver_honest)
+        (Hnot_skipped receiver Hreceiver_honest)
+        (Nat.le_trans _ _ _ Hdelivery_time Hpacket_deadline)
+        Hreplay_budget Hhorizon)
+      as (processed & ev & Hprocessed_slot & Hprocessed_voter & Hprocessed_valid
+        & Hpayload & Hprocess & Hprocess_time).
+    assert (Heq : processed = vote).
+    {
+      pose proof (Hpayload delivered outputs packets Hkind) as Hprocessed_body.
+      rewrite Hdelivered_body in Hprocessed_body.
+      inversion Hprocessed_body; reflexivity.
+    }
+    subst processed.
+    exists st, vote, ev.
+    split.
+    { rewrite <- Hsender. exact Hstate. }
+    split.
+    { rewrite <- Hsender. exact Hcanonical. }
+    repeat split; assumption.
+  Qed.
+
   Lemma cadence_public_projected_one_shot_slot_completed_by_cutoff
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (open_cutoff : GlobalTime)
