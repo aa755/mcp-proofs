@@ -19251,7 +19251,7 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   Lemma mcp_reactive_processing_vote_seen_in_later_prestate
-      (tr : list McpEventT) (net : McpNetworkT)
+      (tr : list McpEventT) (process_net net : McpNetworkT)
       (receiver : Validator) (vote : VoteMessageT)
       (ev_process ev_later : McpEventT)
       (pre_later post_later : list McpEventT)
@@ -19259,7 +19259,7 @@ Section McpReactiveLivenessProofs.
       (st_later : McpLocalStateT) :
     @honest_node Validator node_is_honest receiver ->
     mcp_reactive_vote_processing_event
-      tr net receiver vote ev_process ->
+      tr process_net receiver vote ev_process ->
     tr = pre_later ++ ev_later :: post_later ->
     @timed_step_star
       McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -19391,7 +19391,7 @@ Section McpReactiveLivenessProofs.
     }
     destruct
       (mcp_reactive_vote_processing_has_prior_open
-         (tr:=tr) (net:=net) (receiver:=receiver)
+         (tr:=tr) (net:=process_net) (receiver:=receiver)
          (vote:=vote) (ev_process:=ev_process)
          Hhonest Hprocess)
       as [ev_open [Hin_open [Hopened Hopen_before_process]]].
@@ -22900,5 +22900,66 @@ Section McpReactiveLivenessProofs.
     rewrite Hroot.
     apply decidable.bool_decide_eq_true_2.
     repeat split; assumption.
+  Qed.
+  (** A valid chunk in a processed first-round vote is already available
+      throughout the later recovery interval.  The proof reconstructs the
+      processing step in the supplied prefix, so no equality of independently
+      witnessed final networks is needed. *)
+  Lemma mcp_reactive_processed_vote_chunk_present
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver recipient : Validator) (entry : EntryT)
+      (vote : VoteMessageT) (chunk : ChunkMessageT)
+      (ev_process : McpEventT) (not_before deadline : GlobalTime) :
+    @honest_node Validator node_is_honest receiver ->
+    mcp_reactive_vote_processing_event tr net receiver vote ev_process ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    In chunk (vote_message_chunks vote) ->
+    valid_chunk_message chunk = true ->
+    chunk_matches_entry_for_recipient entry recipient chunk = true ->
+    entry_slot entry = vote_message_slot vote ->
+    te_time ev_process <= not_before ->
+    (forall t opened,
+      mcp_slot_opened_by_time tr t receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    mcp_liveness_recovery_chunk_present
+      tr not_before deadline receiver entry recipient.
+  Proof using All.
+    intros Hhonest Hprocess Hvalid_vote Hchunk Hvalid_chunk Hmatch Hslot
+      Hprocess_time Hscheduled Hnot_completed Hnot_skipped
+      later_net pre post ev before after st
+      Htr Hprefix Hstep Hsuffix Hstate Hlower Hupper.
+    assert (Hprocess_before : te_time ev_process < te_time ev) by lia.
+    assert (Hnot_completed_later :
+      ~ mcp_slot_completed_by_time tr (te_time ev) receiver
+        (slot_number (vote_message_slot vote))).
+    {
+      rewrite <- Hslot.
+      eapply mcp_slot_not_completed_by_later_time; eauto.
+    }
+    assert (Hnot_skipped_later :
+      ~ mcp_slot_skipped_by_time tr (te_time ev) receiver
+        (slot_number (vote_message_slot vote))).
+    {
+      rewrite <- Hslot.
+      eapply mcp_slot_not_skipped_by_later_time; eauto.
+    }
+    assert (Hmember :
+      validator_member validators (vote_message_voter vote) = true).
+    { apply validator_member_true_iff, validators_all. }
+    destruct
+      (mcp_reactive_processing_vote_seen_in_later_prestate
+        (process_net:=net) (net:=later_net)
+        (tr:=tr) (receiver:=receiver) (vote:=vote)
+        (ev_process:=ev_process) (ev_later:=ev)
+        (pre_later:=pre) (post_later:=post)
+        (net_before_later:=before) (net_after_later:=after) (st_later:=st)
+        Hhonest Hprocess Htr Hprefix Hstep Hsuffix Hstate Hprocess_before
+        (Hscheduled (tn_time later_net))
+        Hnot_completed_later Hnot_skipped_later Hmember Hvalid_vote)
+      as [_Hseen Hchunks].
+    exists chunk.
+    split; [|exact Hmatch].
+    rewrite Hslot.
+    exact (Hchunks chunk Hchunk Hvalid_chunk).
   Qed.
 End McpReactiveLivenessProofs.
