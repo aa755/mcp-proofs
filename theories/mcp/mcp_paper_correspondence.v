@@ -29,6 +29,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
 
 (**
   ** Problem definition
@@ -161,15 +162,23 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
 
   The current verified bundle covers MCP safety and finite-observation
   liveness for the executable Conductor/Chorus composition under module/network
-  contracts.  For hiding, the deterministic protocol side is now captured by
-  [cadence_share_reconstruction_threshold_fixes_protocol_path]: reconstructing
-  from [2f+1] distinct shares implies either a certified MVBA decision or an
-  honest fast-path blocking set that excludes fallback.  The cryptographic
-  indistinguishability claim below that threshold remains the external TIBE
-  contract; this development does not define a probabilistic game or prove
-  computational secrecy.  Censorship resistance is also not yet claimed.  The
-  theorems quantify over finite observations of executable distributed traces.
-  ACS and MVBA retain their third-party module contracts.
+  contracts. [cadence_threshold_prefix_fixes_entries] chooses one meta-block
+  from a prefix containing [2f+1] distinct justified share releases and proves
+  that its entries constrain every certified commit in every admissible
+  continuation. [cadence_threshold_prefix_fixes_finalizations] lifts this to
+  equality of the actual honest finalization outputs. Neither theorem assumes
+  that a commit quorum or a finalization already exists in the prefix.
+
+  These are deterministic fixation results, not a completed hiding proof.
+  The share-release predicate does not characterize arbitrary adversarial
+  knowledge. In particular, the current Byzantine-handler parametricity
+  abstracts private keys and signatures, not proposal payloads or decryption
+  shares. There is no probabilistic game or reduction connecting protocol
+  observations to the TIBE primitive's secrecy. That connection must still be
+  proved; it is not supplied merely by naming TIBE as an external library.
+  Censorship resistance is also not yet claimed. The theorems quantify over
+  finite observations of executable distributed traces. ACS and MVBA retain
+  their third-party module contracts.
 
   The causal-share variant also needs transferable recovery material.
   [cadence_public_valid_retained_certificate_carries_share_quorum] proves

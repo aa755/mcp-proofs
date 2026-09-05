@@ -180,9 +180,19 @@
     proves that [2f+1] distinct available shares imply either a certified MVBA
     decision already exists or at least [f+1] honest fast-share owners exclude
     every safe fallback-path quorum.  These causal results use no clock or
-    network assumptions.  Computational secrecy below [2f+1] shares remains a
-    threshold-encryption-library property rather than a theorem of this
-    deterministic transition system.
+    network assumptions.
+
+  - [monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs] proves
+    [cadence_threshold_prefix_fixes_entries] and
+    [cadence_threshold_prefix_fixes_finalizations]. A single meta-block,
+    already observed in a threshold prefix, fixes certified entries and honest
+    finalization outputs across EVERY admissible continuation of that prefix.
+    This strengthens path exclusion to a fixed proposal vector; the witness
+    does not depend on which continuation is chosen.
+    The threshold counts justified protocol-origin share releases, not all
+    information an adversary can learn. A cryptographic adversarial-view
+    model and reduction to threshold-encryption security are still needed to
+    turn this result into the paper's computational hiding claim.
 
   - [monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs] proves
     [cadence_public_liveness_target_holds] and the combined
@@ -271,6 +281,7 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
