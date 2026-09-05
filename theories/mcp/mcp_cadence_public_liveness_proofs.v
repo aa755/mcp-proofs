@@ -13671,6 +13671,170 @@ Section CadencePublicLiveness.
     repeat split; assumption.
   Qed.
 
+  (** Removing all Byzantine signers from a fast quorum still leaves enough
+      distinct honest owners to reconstruct an erasure-coded proposal. *)
+  Lemma cadence_public_fast_qc_honest_chunk_recipients
+      (tr : list CadencePublicEventT) (net : CadencePublicNetworkT)
+      (entry : EntryT) (votes : list SignedEntryT) :
+    CadenceSafetyEnvironment registered_signer tr net ->
+    fast_qc_valid validators cadence_validator_sign_entry entry votes = true ->
+    exists recipients,
+      List.NoDup recipients /\
+      mcp_fallback_qc_size validators <= length recipients /\
+      forall v,
+        In v recipients ->
+        In v validators /\
+        node_is_honest v = true /\
+        exists signed, In signed votes /\ signed_entry_voter signed = v.
+  Proof.
+    intros Hsafety Hqc.
+    destruct (cadence_fast_qc_valid_facts
+      validators validator_private_key sign entry votes Hqc)
+      as [Hquorum [Hunique _Hvotes]].
+    set (owners := List.map signed_entry_voter votes).
+    set (recipients := List.filter node_is_honest owners).
+    set (byzantine := List.filter (fun v => negb (node_is_honest v)) owners).
+    assert (Hbyz_unique : List.NoDup byzantine).
+    { apply List.NoDup_filter; exact Hunique. }
+    assert (Hbyz_false : forall v, In v byzantine -> node_is_honest v = false).
+    {
+      intros v Hin.
+      apply List.filter_In in Hin as [_ Hfalse].
+      apply Bool.negb_true_iff; exact Hfalse.
+    }
+    pose proof (cadence_public_byzantine_bound Hsafety Hbyz_unique Hbyz_false)
+      as Hbyz_bound.
+    pose proof (cadence_bool_partition_length node_is_honest owners)
+      as Hpartition.
+    fold recipients byzantine in Hpartition.
+    assert (Hlength : length owners = length votes) by apply List.length_map.
+    exists recipients.
+    split.
+    { apply List.NoDup_filter; exact Hunique. }
+    split.
+    {
+      pose proof (cadence_honest_share_threshold_arithmetic validators)
+        as Hthreshold.
+      rewrite Hlength in Hpartition.
+      change (length byzantine <= length validators / 3)%nat in Hbyz_bound.
+      change (mcp_fallback_qc_size validators + length validators / 3 <=
+        mcp_quorum_size validators)%nat in Hthreshold.
+      apply (proj2 (Nat.add_le_mono_r _ _ (length byzantine))).
+      rewrite Hpartition.
+      eapply Nat.le_trans.
+      { apply Nat.add_le_mono_l. exact Hbyz_bound. }
+      eapply Nat.le_trans; [exact Hthreshold | exact Hquorum].
+    }
+    intros v Hin.
+    apply List.filter_In in Hin as [Howner Hhonest].
+    split; [apply validators_all |].
+    split; [exact Hhonest |].
+    apply List.in_map_iff in Howner.
+    destruct Howner as (signed & Hsigned & Hin).
+    exists signed; split; assumption.
+  Qed.
+
+  Lemma cadence_public_fast_qc_recovery_chunks_present
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace : list
+        (@timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (callback : CadencePublicEventT) (callback_receiver receiver : Validator)
+      (now : LocalTime) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (proposer : Validator) (entry : EntryT) (votes : list SignedEntryT)
+      (root : Root) (not_before deadline : GlobalTime) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    CadenceSafetyEnvironment registered_signer source_trace source_net ->
+    In callback source_trace ->
+    @event_input CadencePublicTimedParamsT
+      callback_receiver (CInputMvbaDecision now s mb cert) callback ->
+    In (proposer, EvidenceFastQC entry votes) (metablock_evidence mb) ->
+    fast_qc_valid validators cadence_validator_sign_entry entry votes = true ->
+    entry_slot entry = watched_slot ->
+    entry_root entry = Some root ->
+    node_is_honest receiver = true ->
+    (forall t opened,
+      mcp_slot_opened_by_time target_trace t receiver opened ->
+      mcp_slot_in_schedule (acs_slot_at conductor_config) opened) ->
+    (forall sender,
+      node_is_honest sender = true ->
+      exists st vote ev,
+        tn_state target_net sender = McpHonestState st /\
+        vote = vote_message_for decrypt_share cadence_validator_sign_entry
+          sender watched_slot (get_slot_state watched_slot st) /\
+        vote_message_slot vote = watched_slot /\
+        vote_message_voter vote = sender /\
+        valid_vote_message sender vote = true /\
+        mcp_reactive_vote_processing_event
+          target_trace target_net receiver vote ev /\
+        te_time ev <= not_before) ->
+    exists recipients,
+      List.NoDup recipients /\
+      mcp_fallback_qc_size validators <= length recipients /\
+      forall recipient,
+        In recipient recipients ->
+        In recipient validators /\
+        mcp_liveness_recovery_chunk_present
+          target_trace not_before deadline receiver entry recipient.
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hprojects Hsafety Hcallback Hinput
+      Hevidence Hqc Hslot Hroot Hreceiver Hscheduled Hprocessed.
+    destruct (cadence_public_fast_qc_honest_chunk_recipients entry votes Hsafety Hqc)
+      as (recipients & Hunique & Hcount & Hrecipients).
+    exists recipients.
+    split; [exact Hunique |].
+    split; [exact Hcount |].
+    intros recipient Hin.
+    destruct (Hrecipients recipient Hin)
+      as (Hmember & Hhonest & signed & Hsigned & Hsigner).
+    split; [exact Hmember |].
+    destruct (Hprocessed recipient Hhonest)
+      as (st & vote & ev & Hstate & Hcanonical & Hvote_slot & Hvoter
+        & Hvalid_vote & Hprocess & Htime).
+    assert (Hsigned_honest : node_is_honest (signed_entry_voter signed) = true).
+    { rewrite Hsigner; exact Hhonest. }
+    destruct
+      (cadence_public_mvba_fast_qc_honest_vote_chunk
+        (source_trace:=source_trace) (source_net:=source_net)
+        (watched_slot:=watched_slot)
+        (target_trace:=target_trace) (target_net:=target_net)
+        callback callback_receiver now s mb cert proposer entry votes signed
+        (root:=root)
+        Hsource_exec Htarget_exec Hprojects Hsafety Hcallback Hinput
+        Hevidence Hqc Hslot Hroot Hsigned Hsigned_honest)
+      as (chunk_state & chunk & Hchunk_state & Hchunk & Hvalid_chunk & Hmatch).
+    rewrite Hsigner in Hchunk_state, Hchunk, Hmatch.
+    assert (Heq : chunk_state = st) by congruence.
+    subst chunk_state.
+    assert (Hin_vote : In chunk (vote_message_chunks vote)).
+    {
+      exact (@eq_ind _ _
+        (fun v => In chunk (vote_message_chunks v))
+        Hchunk _ (eq_sym Hcanonical)).
+    }
+    eapply mcp_reactive_processed_vote_chunk_present.
+    { exact Hreceiver. }
+    { exact Hprocess. }
+    { rewrite Hvoter; exact Hvalid_vote. }
+    { exact Hin_vote. }
+    { exact Hvalid_chunk. }
+    { exact Hmatch. }
+    { exact (eq_trans Hslot (eq_sym Hvote_slot)). }
+    { exact Htime. }
+    { exact Hscheduled. }
+  Qed.
+
   Lemma cadence_public_projected_one_shot_slot_completed_by_cutoff
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (open_cutoff : GlobalTime)
