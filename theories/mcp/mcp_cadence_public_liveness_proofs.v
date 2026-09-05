@@ -12646,6 +12646,48 @@ Section CadencePublicLiveness.
   Qed.
 
 
+  Lemma cadence_mvba_input_fallback_facts (mb : MetaBlockT) :
+    cadence_valid_mvba_input mb = true ->
+    List.map fst (metablock_evidence mb) = slot_proposers (metablock_slot mb) /\
+    forall proposer entry votes,
+      In (proposer, EvidenceFallbackQC entry votes) (metablock_evidence mb) ->
+      entry_slot entry = metablock_slot mb /\
+      fallback_qc_valid validators cadence_validator_sign_fallback_entry
+        entry votes = true.
+  Proof.
+    unfold cadence_valid_mvba_input, concrete_valid_mvba_input.
+    destruct (metablock_fallback_certificate mb).
+    {
+      unfold all_fallback_evidence_valid.
+      rewrite !andb_true_iff.
+      intros [[Hcover Hitems] _].
+      unfold evidence_covers_slot_proposers in Hcover.
+      apply bool_decide_eq_true_1 in Hcover.
+      split; [exact Hcover |].
+      intros proposer entry votes Hin.
+      apply List.forallb_forall with
+        (x:=(proposer, EvidenceFallbackQC entry votes)) in Hitems;
+        [|exact Hin].
+      cbn [fst snd fallback_evidence_valid] in Hitems.
+      apply andb_true_iff in Hitems as [Hslot Hqc].
+      apply bool_decide_eq_true_1 in Hslot.
+      split; [exact (proj1 Hslot) |exact Hqc].
+    }
+    {
+      unfold all_fast_evidence_valid.
+      rewrite andb_true_iff.
+      intros [Hcover Hitems].
+      unfold evidence_covers_slot_proposers in Hcover.
+      apply bool_decide_eq_true_1 in Hcover.
+      split; [exact Hcover |].
+      intros proposer entry votes Hin.
+      apply List.forallb_forall with
+        (x:=(proposer, EvidenceFallbackQC entry votes)) in Hitems;
+        [|exact Hin].
+      discriminate.
+    }
+  Qed.
+
   Lemma cadence_public_projected_fallback_chunk_before_callback
       (GST ell conductor_open_lag timer_lag mvba_latency cutoff : nat)
       (watched_slots : list SlotT)
@@ -13360,11 +13402,117 @@ Section CadencePublicLiveness.
     }
     {
       intros Hnone_completed.
+      set (path_cutoff :=
+        mcp_stale_path_source_cutoff network_delta phase_gap clock_epsilon
+          GST timer_lag open_cutoff watched_slot).
+      assert (Hpath_processing_proposal :
+        reliable_delivery_deadline GST network_delta path_cutoff <= proposal_cutoff).
+      {
+        unfold proposal_cutoff, mcp_stale_proposal_cutoff,
+          mcp_stale_path_processing_cutoff, path_cutoff.
+        apply Nat.le_max_l.
+      }
+      assert (Hpath_callback : path_cutoff <= callback_deadline).
+      {
+        eapply Nat.le_trans.
+        {
+          unfold reliable_delivery_deadline in Hpath_processing_proposal.
+          eapply Nat.le_trans; [|exact Hpath_processing_proposal].
+          eapply Nat.le_trans; [apply Nat.le_max_r |apply Nat.le_add_r].
+        }
+        exact Hproposal_callback.
+      }
+      assert (Hpath_delivery : path_cutoff <= delivery_cutoff).
+      { exact (Nat.le_trans _ _ _ Hpath_callback Hcallback_delivery). }
+      assert (Htarget_clock :
+        McpLocalTimerClockEnvironment timer_lag [watched_slot]
+          target_trace (tn_time target_net)).
+      { eapply cadence_projected_timer_clock_environment; eauto. }
+      assert (Htarget_fallback_verify :
+        mcp_honest_fallback_packets_verify target_trace).
+      {
+        eapply cadence_projected_initialized_honest_fallback_packets_verify;
+          eauto.
+        exact (cadence_public_liveness_fallback_decode_authentic Henv).
+      }
+      assert (Hnone_skipped :
+        forall v, node_is_honest v = true ->
+          ~ mcp_slot_skipped_by_time target_trace delivery_cutoff v
+              (slot_number watched_slot)).
+      {
+        intros v Hhonest Hskipped.
+        eapply
+          (cadence_public_projected_no_honest_open_skip_conflict
+             (source_trace:=source_trace) (watched_slot:=watched_slot)
+             (target_trace:=target_trace) Hobservations
+             (v_open:=v) (v_skip:=v)
+             (t_open:=open_cutoff) (t_skip:=delivery_cutoff)
+             (slot_no:=slot_number watched_slot) Hhonest Hhonest).
+        {
+          exists watched_slot; split; [reflexivity |].
+          destruct (Htarget_opened v (validators_all v) Hhonest)
+            as [ev [Hin [_Hinput [Houtput Htime]]]].
+          exists ev; repeat split; assumption.
+        }
+        exact Hskipped.
+      }
+      assert (Hchosen :
+        forall v, node_is_honest v = true ->
+          mcp_reactive_path_chosen_by
+            target_trace target_net v watched_slot path_cutoff).
+      {
+        intros v Hhonest.
+        eapply
+          (mcp_reactive_open_sender_has_chosen_path_by_cutoff
+             cadence_concrete_fast_metablock_merge_usable watched_slot v
+             (sender:=v) (GST:=GST) (timer_lag:=timer_lag)
+             (open_cutoff:=open_cutoff)
+             (vote_cutoff:=mcp_stale_vote_processing_cutoff
+               network_delta phase_gap clock_epsilon
+               GST timer_lag open_cutoff watched_slot)
+             (source_cutoff:=path_cutoff)
+             (watched_slots:=[watched_slot])
+             (slot_at:=acs_slot_at conductor_config)
+             (tr:=target_trace) (net:=target_net)).
+        { exact Htarget_exec. }
+        { exact Htarget_clock. }
+        { exact Htarget_reliable. }
+        { exact Hhonest. }
+        { exact (validators_all v). }
+        { simpl; auto. }
+        { exact (cadence_public_liveness_chorus_honest_quorum Henv). }
+        { exact Htarget_opened. }
+        { exact Htarget_openings_scheduled. }
+        {
+          intros w Hw.
+          eapply mcp_slot_not_completed_by_later_time;
+            [exact Hpath_callback |exact (Hnone_completed w Hw)].
+        }
+        {
+          intros w Hw.
+          eapply mcp_slot_not_skipped_by_later_time;
+            [exact Hpath_delivery |exact (Hnone_skipped w Hw)].
+        }
+        { exact (cadence_public_liveness_honest_votes_verify Henv). }
+        { exact Htarget_fallback_verify. }
+        {
+          unfold mcp_stale_vote_processing_cutoff,
+            mcp_stale_vote_send_cutoff, reliable_delivery_deadline.
+          eapply Nat.le_trans; [apply Nat.le_max_r |apply Nat.le_add_r].
+        }
+        { apply Nat.le_refl. }
+        { unfold path_cutoff, mcp_stale_path_source_cutoff.
+          apply Nat.le_max_l. }
+        { unfold path_cutoff, mcp_stale_path_source_cutoff.
+          apply Nat.le_max_r. }
+        { exact (Nat.le_trans _ _ _ Hpath_delivery Htarget_delivery_end). }
+      }
       eapply
         (mcp_stale_opened_unresolved_slot_completes_receiver
            cadence_concrete_fast_metablock_merge_usable
            cadence_concrete_fast_metablock_mvba_valid
-           cadence_concrete_fallback_aggregation_complete).
+           cadence_concrete_fallback_aggregation_complete
+           (open_cutoff:=open_cutoff)).
       {
         exact Htarget_exec.
       }
@@ -13373,6 +13521,40 @@ Section CadencePublicLiveness.
       }
       {
         exact Htarget_reliable.
+      }
+      {
+        unfold mcp_mvba_fallback_chunk_causality_for_slot.
+        intros callback v mb cert Hin Hstart Hinput Hhonest Hvalid Hslot.
+        destruct (cadence_mvba_input_fallback_facts mb Hvalid)
+          as [Hcover Hfallback_facts].
+        split.
+        {
+          rewrite <- (List.length_map fst (metablock_evidence mb)).
+          rewrite Hcover, Hslot.
+          pose proof (cadence_public_liveness_slot_schedule Henv) as Hschedule.
+          pose proof (cadence_public_slot_schedule_wf Hschedule)
+            as [_ [Hnodup _]].
+          pose proof (cadence_public_slot_schedule_proposers_subset Hschedule)
+            as Hsubset.
+          destruct Hscheduled as [Hpositive Hscheduled_eq].
+          rewrite <- Hscheduled_eq.
+          eapply List.NoDup_incl_length.
+          { exact (Hnodup _ Hpositive). }
+          { intros p Hp; exact (Hsubset _ p Hpositive Hp). }
+        }
+        intros proposer entry votes root dst Hin_evidence Hroot Hdst.
+        destruct (Hfallback_facts proposer entry votes Hin_evidence)
+          as [Hentry_slot Hqc].
+        eapply
+          (cadence_public_projected_fallback_chunk_before_callback
+             callback mb cert proposer dst entry votes (receiver:=v)
+             (cutoff:=path_cutoff) (target_net:=target_net));
+          try eassumption.
+        {
+          eapply Nat.le_trans; [exact Hpath_processing_proposal |].
+          eapply Nat.le_trans; [apply Nat.le_max_l |exact Hstart].
+        }
+        { exact (eq_trans Hentry_slot Hslot). }
       }
       {
         exact
