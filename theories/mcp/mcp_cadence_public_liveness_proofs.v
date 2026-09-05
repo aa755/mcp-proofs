@@ -12034,7 +12034,15 @@ Section CadencePublicLiveness.
       tp_body source_packet = CMsgChorus (MMsgChunk chunk) /\
       valid_chunk_message chunk = true /\
       chunk_matches_entry_for_recipient entry dst chunk = true /\
-      tp_sent_at source_packet = te_time source_event.
+      tp_sent_at source_packet = te_time source_event /\
+      exists fallback_packet vote origin_proposer signature proposer_signature,
+        In fallback_packet (event_sent_packets source_event) /\
+        tp_sender fallback_packet = tp_sender source_packet /\
+        tp_body fallback_packet = CMsgChorus (MMsgFallbackVote vote) /\
+        cadence_valid_fallback_vote (tp_sender fallback_packet) vote = true /\
+        In (origin_proposer,
+          EvidenceFallbackSigned entry (tp_sender fallback_packet)
+            signature (Some proposer_signature)) (fallback_vote_evidence vote).
   Proof using Type.
     intros Hexec Hsafety Henv Hcallback Hinput Hevidence Hqc Hroot Hdst.
     destruct
@@ -12085,6 +12093,7 @@ Section CadencePublicLiveness.
          (tr:=tr) (net:=net) source_event fallback_packet (vote:=vote)
          Hexec Hsource_event Hfallback_packet Hsender_honest Hfallback_body)
       as [_Hvoter Hvote_valid].
+    pose proof Hvote_valid as Hvote_valid_full.
     assert (Hproposer_signature : exists sig, proposer_signature = Some sig).
     {
       unfold cadence_valid_fallback_vote, concrete_valid_fallback_vote in Hvote_valid.
@@ -12127,27 +12136,10 @@ Section CadencePublicLiveness.
       apply bool_decide_eq_true_2.
       repeat split; reflexivity.
     }
-  Qed.
-
-  (** Local handler states are determined by the event trace even when packet
-      and timer queues admit multiple representations of the same execution. *)
-  Lemma cadence_timed_step_local_states_determined
-      {params : TimedParams}
-      (n1 n1' n2 n2' : @timed_network params)
-      (ev : @timed_event params) :
-    @timed_step params n1 n1' ev ->
-    @timed_step params n2 n2' ev ->
-    tn_state n1 = tn_state n2 ->
-    tn_state n1' = tn_state n2'.
-  Proof.
-    intros Hstep1 Hstep2 Hstates.
-    destruct Hstep1; inversion Hstep2; subst;
-      autorewrite with timed_network_state in *;
-      try congruence.
-    all: repeat match goal with
-      | H : context [match ?commands with [] => _ | _ :: _ => _ end] |- _ =>
-          destruct commands; cbn in H
-      end; congruence.
+    exists fallback_packet, vote, origin_proposer,
+      (signed_entry_signature signed), proposer_sig.
+    repeat split; try assumption.
+    symmetry; exact Hchunk_sender.
   Qed.
 
   Lemma cadence_projected_timed_step_path_sticky
@@ -12215,6 +12207,429 @@ Section CadencePublicLiveness.
       |eapply cadence_honest_timer_handler_path_vote_sticky; eassumption
       |unfold honest_startup_handler in Hhonest;
        inversion Hhonest; subst; reflexivity].
+  Qed.
+
+
+  Lemma cadence_projected_timed_steps_path_sticky
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (net net' : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (tr : list (@timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    timed_step_star net net' tr ->
+    tn_state net v = McpHonestState st ->
+    mss_path_vote (get_slot_state s st) <> PathVoteNone ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      mss_path_vote (get_slot_state s st') =
+      mss_path_vote (get_slot_state s st).
+  Proof.
+    intros Hsteps.
+    revert st.
+    induction Hsteps as [net0 | net1 net2 net3 ev rest Hstep Hrest IH];
+      intros st Hstate Hpath.
+    { exists st; split; [exact Hstate | reflexivity]. }
+    destruct
+      (cadence_projected_timed_step_path_sticky
+         (net:=net1) (net':=net2) (ev:=ev)
+         v s (st:=st) Hstep Hstate Hpath)
+      as [st2 [Hstate2 Hpath2]].
+    destruct (IH st2 Hstate2 ltac:(rewrite Hpath2; exact Hpath))
+      as [st3 [Hstate3 Hpath3]].
+    exists st3; split; [exact Hstate3 | congruence].
+  Qed.
+
+  Lemma cadence_projected_positive_fallback_requires_unvoted_state
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (net net' : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (ev : @timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (packet : @timed_packet
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (vote : FallbackVoteMessageT) (st : McpLocalStateT)
+      (proposer : Validator) (entry : EntryT)
+      (signature proposer_signature : Sig) :
+    timed_step net net' ev ->
+    tn_state net (tp_sender packet) = McpHonestState st ->
+    In packet (event_sent_packets ev) ->
+    tp_body packet = MMsgFallbackVote vote ->
+    In (proposer, EvidenceFallbackSigned entry (tp_sender packet)
+      signature (Some proposer_signature)) (fallback_vote_evidence vote) ->
+    mss_path_vote (get_slot_state (entry_slot entry) st) = PathVoteNone.
+  Proof.
+    intros Hstep Hstate Hpacket Hbody Hpositive.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *;
+      cbn [event_sent_packets] in Hpacket; try contradiction.
+    all: try
+      (destruct
+        (net_timer_commands
+          (local_time (tp_dst delivered) event_time)
+          (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+          (tn_state net0 (tp_dst delivered)));
+       cbn in Hpacket).
+    all: let owner := match type of Htag with
+      | tag_packets_from _ _ ?owner _ = _ => owner end in
+      pose proof
+        (@tag_packets_from_sender _
+           event_time (tn_next_id net0) owner sent new_packets next_id'
+           packet Htag Hpacket) as Hsender;
+      destruct
+        (@tag_packets_from_in _
+           event_time (tn_next_id net0) owner sent new_packets next_id'
+           packet Htag Hpacket)
+        as [dst [body [Hin [_Hsrc [_Hdst [Hbody' _Hsent]]]]]];
+      rewrite Hsender in Hstate, Hpositive;
+      rewrite Hstate in Hhandler;
+      rewrite Hbody in Hbody'; subst body.
+    all: try
+      (exfalso; eapply cadence_projected_input_handler_sends_no_fallback_vote;
+       eassumption).
+    all: cbn
+      [net_handlers startup_handler handle_timer
+       local_time environment_local_time timed_protocol_params
+       timed_environment_params CadencePublicProjectedMcpTimedParams
+       CadenceProjectedMcpTimedParams McpTimedParams McpTimedProtocolParams
+       McpTimedEnvironmentParams mcp_net_handler
+       mcp_startup_handler mcp_timer_handler] in Hhandler.
+    all: lazymatch type of Hhandler with
+      | context [match ?call with pair _ _ => _ end] =>
+          let ty := type of call in
+          lazymatch ty with
+          | (((_ * _) * _) * _)%type =>
+              destruct call as [[[ho hs] hm] hc] eqn:Hhonest
+          | ((_ * _) * _)%type =>
+              destruct call as [[ho hs] hm] eqn:Hhonest
+          end
+      end.
+    all: inversion Hhandler; subst outputs d sent.
+    all: first
+      [edestruct cadence_honest_net_positive_fallback_evidence_sends_assigned_chunk
+         with (chunk_dst:=tp_sender packet)
+         as [phase_slot [root [chunk [Hentry [_Hchunk [Hpath _Hchunk_sent]]]]]];
+       [exact Hhonest | exact Hin | exact Hpositive | apply validators_all |];
+       rewrite Hentry; exact Hpath
+      |edestruct cadence_honest_timer_positive_fallback_evidence_sends_assigned_chunk
+         with (chunk_dst:=tp_sender packet)
+         as [phase_slot [root [chunk [Hentry [_Hchunk [Hpath _Hchunk_sent]]]]]];
+       [exact Hhonest | exact Hin | exact Hpositive | apply validators_all |];
+       rewrite Hentry; exact Hpath
+      |unfold honest_startup_handler in Hhonest;
+       inversion Hhonest; subst; contradiction].
+  Qed.
+
+
+  (** A real positive fallback emission cannot follow the time by which its
+      sender has already selected a path.  This concerns the actual packet's
+      event, not a different packet with the same payload. *)
+  Lemma cadence_projected_positive_fallback_emission_by_path_cutoff
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (tr : list (@timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (ev : @timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (packet : @timed_packet
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (vote : FallbackVoteMessageT) (cutoff : GlobalTime)
+      (proposer : Validator) (entry : EntryT)
+      (signature proposer_signature : Sig) :
+    mcp_reactive_path_chosen_by
+      tr net (tp_sender packet) (entry_slot entry) cutoff ->
+    In ev tr ->
+    In packet (event_sent_packets ev) ->
+    tp_body packet = MMsgFallbackVote vote ->
+    In (proposer, EvidenceFallbackSigned entry (tp_sender packet)
+      signature (Some proposer_signature)) (fallback_vote_evidence vote) ->
+    te_time ev <= cutoff.
+  Proof.
+    intros Hchosen Hev Hpacket Hbody Hpositive.
+    destruct (le_dec (te_time ev) cutoff) as [Htime | Hlate];
+      [exact Htime |].
+    exfalso.
+    destruct Hchosen as
+      [prefix [suffix [at_net [st
+        [Htrace [Hprefix [Hsuffix [Hcutoff [Hstate Hpath]]]]]]]]].
+    assert (Hev_suffix : In ev suffix).
+    {
+      rewrite Htrace in Hev.
+      apply List.in_app_iff in Hev.
+      destruct Hev as [Hev_prefix | Hev_suffix]; [|exact Hev_suffix].
+      pose proof
+        (event_time_in_timed_step_star_bounds ev Hprefix Hev_prefix)
+        as [_ Hupper].
+      exfalso; apply Hlate.
+      eapply Nat.le_trans; [exact Hupper | exact Hcutoff].
+    }
+    destruct (timed_step_star_event_step ev Hsuffix Hev_suffix)
+      as [between [rest [before [after [Hsplit [Hbetween [Hstep Hrest]]]]]]].
+    destruct
+      (cadence_projected_timed_steps_path_sticky
+         (net:=at_net) (net':=before) (tr:=between)
+         (tp_sender packet) (entry_slot entry) (st:=st)
+         Hbetween Hstate Hpath)
+      as [st_before [Hbefore Hpath_before]].
+    pose proof
+      (cadence_projected_positive_fallback_requires_unvoted_state
+         (net:=before) (net':=after) (ev:=ev)
+         packet (vote:=vote) (st:=st_before)
+         proposer entry signature proposer_signature
+         Hstep Hbefore Hpacket Hbody Hpositive)
+      as Hunvoted.
+    congruence.
+  Qed.
+
+
+  Lemma cadence_public_packet_queue_projects_source_target
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (source_queue : list CadencePublicPacketT)
+      (target_queue : list (@timed_packet
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (packet : CadencePublicPacketT) :
+    cadence_packet_queue_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      source_queue target_queue ->
+    In packet source_queue ->
+    project_cadence_packet_body watched_slot packet <> None ->
+    exists target,
+      In target target_queue /\ cadence_packet_projects packet target.
+  Proof.
+    intros Hprojects.
+    induction Hprojects as
+      [| src srcr dstr Hskip Hrest IH
+       | dst srcr dstr Hskip Hrest IH
+       | src dst srcr dstr Hpair Hrest IH];
+      intros Hin Hwatched.
+    { contradiction. }
+    {
+      destruct Hin as [<- | Hin]; [contradiction |].
+      exact (IH Hin Hwatched).
+    }
+    {
+      destruct (IH Hin Hwatched) as [target [Htarget Hpair]].
+      exists target; split; [right; exact Htarget | exact Hpair].
+    }
+    {
+      destruct Hin as [<- | Hin].
+      { exists dst; split; [left; reflexivity | exact Hpair]. }
+      destruct (IH Hin Hwatched) as [target [Htarget Hpair']].
+      exists target; split; [right; exact Htarget | exact Hpair'].
+    }
+  Qed.
+
+  Lemma cadence_public_projected_source_sent_packet
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (source_event : CadencePublicEventT)
+      (target_event : @timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (packet : CadencePublicPacketT) :
+    cadence_timed_step_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      source_event target_event ->
+    In packet (event_sent_packets source_event) ->
+    project_cadence_packet_body watched_slot packet <> None ->
+    exists target,
+      In target (event_sent_packets target_event) /\
+      cadence_packet_projects packet target.
+  Proof.
+    intros Hprojects Hsent Hwatched.
+    pose proof (cadence_projected_step_time Hprojects) as Htimes.
+    destruct Hprojects as
+      (prefix & rest & sb & sa & tb & ta & Htrace & Hprefix & Hss & Hts
+       & Hbefore & Hafter & Hsent_before & _).
+    assert (Hpacket_after : In packet (tn_packets sa)).
+    { eapply cadence_timed_step_event_sent_packet_in_post_queue; eauto. }
+    destruct
+      (cadence_public_packet_queue_projects_source_target packet
+         (cadence_projected_packets Hafter) Hpacket_after Hwatched)
+      as [target [Htarget Hpair]].
+    exists target; split; [|exact Hpair].
+    destruct
+      (mcp_liveness_timed_step_packet_after_from_before_or_sent
+         target Hts Htarget) as [Hold | Hnew]; [|exact Hnew].
+    exfalso.
+    pose proof Hpair as [_ [_ [_ [Hsent_at [_ Htarget_watched]]]]].
+    destruct
+      (cadence_packet_queue_projects_target_watched_source
+         target (cadence_projected_packets Hbefore) Hold Htarget_watched)
+      as [old_source [Hsource_old Hpair_old]].
+    pose proof Hpair_old as [_ [_ [_ [Hold_sent_at _]]]].
+    pose proof (Hsent_before old_source Hsource_old) as Hold_time.
+    pose proof (timed_step_event_sent_at packet Hss Hsent) as Hpacket_time.
+    pose proof (timed_step_time Hss) as [Htime _].
+    assert (Hequal : tp_sent_at old_source = te_time source_event).
+    { exact (eq_trans (eq_sym Hold_sent_at) (eq_trans Hsent_at Hpacket_time)). }
+    rewrite Hequal in Hold_time.
+    exact (Nat.lt_irrefl _ (Nat.lt_le_trans _ _ _ Htime Hold_time)).
+  Qed.
+
+
+  Lemma cadence_public_positive_fallback_emission_by_projected_cutoff
+      (source_trace : list CadencePublicEventT) (watched_slot : SlotT)
+      (target_trace : list (@timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (ev : CadencePublicEventT) (packet : CadencePublicPacketT)
+      (vote : FallbackVoteMessageT) (cutoff : GlobalTime)
+      (proposer : Validator) (entry : EntryT)
+      (signature proposer_signature : Sig) :
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    (forall v, node_is_honest v = true ->
+      mcp_reactive_path_chosen_by target_trace target_net v watched_slot cutoff) ->
+    In ev source_trace ->
+    In packet (event_sent_packets ev) ->
+    node_is_honest (tp_sender packet) = true ->
+    tp_body packet = CMsgChorus (MMsgFallbackVote vote) ->
+    entry_slot entry = watched_slot ->
+    fallback_vote_slot vote = watched_slot ->
+    In (proposer, EvidenceFallbackSigned entry (tp_sender packet)
+      signature (Some proposer_signature)) (fallback_vote_evidence vote) ->
+    te_time ev <= cutoff.
+  Proof.
+    intros Hsteps Hchosen Hev Hpacket Hhonest Hbody Hentry_slot Hvote_slot Hpositive.
+    destruct (cadence_forall2_projected_step_in_source ev Hsteps Hev)
+      as [target_event [Htarget_event Hstep_projects]].
+    assert (Hwatched : project_cadence_packet_body watched_slot packet <> None).
+    {
+      unfold project_cadence_packet_body.
+      destruct packet; cbn in Hbody |- *.
+      rewrite Hbody.
+      unfold mcp_message_for_slot.
+      cbn [mcp_message_slot].
+      rewrite Hvote_slot, bool_decide_eq_true_2 by reflexivity.
+      discriminate.
+    }
+    destruct
+      (cadence_public_projected_source_sent_packet packet
+         Hstep_projects Hpacket Hwatched)
+      as [target_packet [Hsent Hpair]].
+    destruct Hpair as
+      [Hsender [_Hsrc [_Hdst [_Hsent_at [Hbody_projected _Hwatched]]]]].
+    change (tp_sender target_packet = tp_sender packet) in Hsender.
+    assert (Htarget_body : tp_body target_packet = MMsgFallbackVote vote).
+    {
+      pose proof (eq_trans (eq_sym Hbody_projected) Hbody) as Hbody_eq.
+      injection Hbody_eq as Hbody_eq.
+      exact Hbody_eq.
+    }
+    eapply Nat.le_trans.
+    { apply Nat.eq_le_incl; exact (cadence_projected_step_time Hstep_projects). }
+    eapply cadence_projected_positive_fallback_emission_by_path_cutoff
+      with (tr:=target_trace) (net:=target_net)
+           (packet:=target_packet) (entry:=entry)
+           (proposer:=proposer) (signature:=signature)
+           (proposer_signature:=proposer_signature) (vote:=vote).
+    {
+      rewrite Hsender, Hentry_slot.
+      exact (Hchosen (tp_sender packet) Hhonest).
+    }
+    { exact Htarget_event. }
+    { exact Hsent. }
+    { exact Htarget_body. }
+    { rewrite Hsender; exact Hpositive. }
+  Qed.
+
+
+  Lemma cadence_public_mvba_positive_chunk_source_by_path_cutoff
+      (GST ell conductor_open_lag timer_lag mvba_latency cutoff : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT) (watched_slot : SlotT)
+      (target_trace : list (@timed_event
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)))
+      (target_net : @timed_network
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (callback : CadencePublicEventT) (receiver : Validator)
+      (now : LocalTime) (mb : MetaBlockT) (cert : MvbaCert)
+      (proposer dst : Validator) (entry : EntryT)
+      (votes : list SignedEntryT) (root : Root) :
+    initialized_timed_execution source_trace source_net ->
+    CadenceSafetyEnvironment registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    (forall v, node_is_honest v = true ->
+      mcp_reactive_path_chosen_by target_trace target_net v watched_slot cutoff) ->
+    In callback source_trace ->
+    @event_input CadencePublicTimedParamsT
+      receiver (CInputMvbaDecision now watched_slot mb cert) callback ->
+    In (proposer, EvidenceFallbackQC entry votes) (metablock_evidence mb) ->
+    fallback_qc_valid validators cadence_validator_sign_fallback_entry
+      entry votes = true ->
+    entry_root entry = Some root ->
+    entry_slot entry = watched_slot ->
+    In dst validators ->
+    exists source_event source_packet chunk,
+      In source_event source_trace /\
+      te_time source_event <= cutoff /\
+      In source_packet (event_sent_packets source_event) /\
+      node_is_honest (tp_sender source_packet) = true /\
+      tp_dst source_packet = dst /\
+      tp_body source_packet = CMsgChorus (MMsgChunk chunk) /\
+      valid_chunk_message chunk = true /\
+      chunk_matches_entry_for_recipient entry dst chunk = true /\
+      tp_sent_at source_packet = te_time source_event.
+  Proof using Type.
+    intros Hexec Hsafety Henv Hsteps Hchosen Hcallback Hinput
+      Hevidence Hqc Hroot Hentry_slot Hdst.
+    destruct
+      (cadence_public_mvba_positive_fallback_qc_chunk_source
+         callback receiver now watched_slot mb cert proposer dst entry votes
+         Hexec Hsafety Henv Hcallback Hinput Hevidence Hqc Hroot Hdst)
+      as [source_event [source_packet [chunk
+        [Hsource [_Hcallback_time [Hsent [Hhonest [Hpacket_dst
+          [Hbody [Hvalid [Hmatch [Htime Horigin]]]]]]]]]]]].
+    destruct Horigin as [fallback_packet [vote [origin_proposer
+      [signature [proposer_signature
+        [Hvote_sent [Hsender [Hvote_body [Hvote_valid Hpositive]]]]]]]]].
+    assert (Hvote_slot : fallback_vote_slot vote = watched_slot).
+    {
+      unfold cadence_valid_fallback_vote, concrete_valid_fallback_vote in Hvote_valid.
+      apply andb_true_iff in Hvote_valid as [_ Hitems].
+      apply List.forallb_forall with
+        (x:=(origin_proposer,
+          EvidenceFallbackSigned entry (tp_sender fallback_packet)
+            signature (Some proposer_signature))) in Hitems; [|exact Hpositive].
+      cbn in Hitems.
+      unfold fallback_vote_evidence_valid in Hitems.
+      repeat rewrite andb_true_iff in Hitems.
+      destruct Hitems as [[[[Hslot _] _] _] _].
+      apply bool_decide_eq_true_1 in Hslot.
+      congruence.
+    }
+    exists source_event, source_packet, chunk.
+    repeat split; try assumption.
+    eapply cadence_public_positive_fallback_emission_by_projected_cutoff
+      with (target_trace:=target_trace) (target_net:=target_net)
+           (packet:=fallback_packet) (vote:=vote)
+           (entry:=entry) (proposer:=origin_proposer)
+           (signature:=signature) (proposer_signature:=proposer_signature);
+      try eassumption.
+    rewrite Hsender; exact Hhonest.
   Qed.
 
 
