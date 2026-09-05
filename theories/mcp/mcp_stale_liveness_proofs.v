@@ -3457,7 +3457,9 @@ Section McpStaleLivenessProofs.
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
     mcp_mvba_fallback_chunk_causality_for_slot
-      GST network_delta tr s ->
+      GST network_delta
+      (Nat.max (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) GST)
+      tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest receiver ->
     In receiver validators ->
