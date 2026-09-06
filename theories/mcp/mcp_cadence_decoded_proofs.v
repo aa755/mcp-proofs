@@ -15,6 +15,7 @@
 From Stdlib Require Import List.
 From stdpp Require Import base decidable.
 Require Import monad.proofs.consensus.mcp.mcp_fallback_decode.
+Require Import monad.proofs.consensus.mcp.mcp_recovery.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
@@ -33,7 +34,7 @@ Set Default Goal Selector "!".
 
 Section CadenceDecodedModel.
   Context {Validator Payload Root Chunk MerkleProof Share Sig
-           PrivateKey Ciphertext : Type}.
+           PrivateKey Ciphertext DecryptionKey Plaintext : Type}.
   Context `{!EqDecision Validator}.
   Context `{!EqDecision Payload}.
   Context `{!EqDecision Root}.
@@ -83,8 +84,6 @@ Section CadenceDecodedModel.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
-  Variable recover_proposals :
-    SlotT -> list EntryT -> @ProposalVector Validator Payload.
 
   Variable validator_private_key : Validator -> PrivateKey.
   Variable registered_signer : PrivateKey -> Validator.
@@ -123,6 +122,25 @@ Section CadenceDecodedModel.
   Variable commit_codeword : list (Validator * Chunk) -> Root.
   Variable make_merkle_proof : Ciphertext -> Validator -> MerkleProof.
   Variable default_ciphertext : Ciphertext.
+
+  Variable reconstruct_key :
+    SlotT -> list (Validator * Share) -> option DecryptionKey.
+  Variable ciphertext_context : Ciphertext -> option (SlotT * Validator).
+  Variable decrypt : DecryptionKey -> Ciphertext -> option Plaintext.
+  Variable parse_proposal : Plaintext -> option (ProposalT * Sig).
+  Variable valid_payload_signature : ProposalT -> Sig -> bool.
+
+  (** Concrete recovery uses only the handler's actual local material. The
+      registered share comparison is the same ideal verifier used for commit
+      votes. No root-to-plaintext function is a parameter of this instance. *)
+  Let recover_proposals :=
+    try_recover validators valid_chunk_message
+      (fun s v share => bool_decide (share = decrypt_share v s))
+      decode encode commit_codeword reconstruct_key ciphertext_context decrypt
+      parse_proposal valid_payload_signature.
+
+  Let fast_certificate_shares (cert : FastCommitCertT) :=
+    map (fun vote => (commit_vote_voter vote, commit_vote_share vote)) cert.
 
   Let fallback_reencoded_chunk
       (_s : SlotT) (_proposer : Validator) (root : Root) (dst : Validator)
@@ -254,7 +272,7 @@ Section CadenceDecodedModel.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       cadence_validator_sign_proposal_root cadence_validator_sign_entry
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
@@ -293,7 +311,7 @@ Section CadenceDecodedModel.
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT unit
       _ _ _ _ _ _ validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       cadence_validator_sign_entry cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot cadence_validator_sign_commit_entries
       valid_chunk_message valid_vote_message cadence_valid_fast_metablock
