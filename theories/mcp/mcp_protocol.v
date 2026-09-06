@@ -311,7 +311,14 @@ Section McpProtocol.
   Variable fallback_reencoded_merkle_proof :
     SlotT -> Validator -> Root -> Validator -> list ChunkMessage -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
-  Variable recover_proposals : SlotT -> list Entry -> ProposalVectorT.
+  (** Recovery consumes the receiver's actual symbols and indexed shares.
+      [None] leaves the slot pending; callers must not finalize on that branch. *)
+  Variable recover_proposals :
+    SlotT -> list Entry -> list ChunkMessage -> list (Validator * Share) ->
+    option ProposalVectorT.
+  (** Projection from the concrete share-bearing fast certificate. The public
+      instance is a list of commit votes, so this is an ordinary list map. *)
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator -> list VoteMessage ->
     list ChunkMessage -> option (Root * Sig).
@@ -911,6 +918,15 @@ Section McpProtocol.
     match cert with
     | RetainedFastCommitCertificate _ entries _ => entries
     | RetainedFallbackCommitCertificate _ entries _ => entries
+    end.
+
+  Definition retained_finalization_shares
+      (cert : RetainedFinalizationCertificate) : list (Validator * Share) :=
+    match cert with
+    | RetainedFastCommitCertificate _ _ cert => fast_certificate_shares cert
+    | RetainedFallbackCommitCertificate _ _ votes =>
+        map (fun vote =>
+          (fallback_commit_vote_voter vote, fallback_commit_vote_share vote)) votes
     end.
 
   (**
@@ -1885,10 +1901,11 @@ Section McpProtocol.
      st').
 
   Definition emit_commit_outputs
+      (reference_recovery : SlotT -> list Entry -> ProposalVectorT)
       (s : SlotT) (mb : MetaBlock) (st : McpLocalState)
       : list McpOutput * McpLocalState :=
     emit_finalization_outputs
-      s (recover_proposals s (metablock_entries mb)) st.
+      s (reference_recovery s (metablock_entries mb)) st.
 
   Definition retained_finalization_recovery_message
       (cert : RetainedFinalizationCertificate)
@@ -1902,12 +1919,15 @@ Section McpProtocol.
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) :=
     let s := retained_finalization_slot cert in
-    let '(outputs, st') :=
-      emit_finalization_outputs
-        s (recover_proposals s (retained_finalization_entries cert)) st in
-    (outputs,
-     update_slot_state s mark_slot_finalized st',
-     broadcast (retained_finalization_recovery_message cert st)).
+    match recover_proposals s (retained_finalization_entries cert)
+      (mss_chunks (get_slot_state s st)) (retained_finalization_shares cert) with
+    | Some vector =>
+        let '(outputs, st') := emit_finalization_outputs s vector st in
+        (outputs,
+         update_slot_state s mark_slot_finalized st',
+         broadcast (retained_finalization_recovery_message cert st))
+    | None => ([], st, broadcast (retained_finalization_message cert))
+    end.
 
   (**
     Process a valid commitment proof without pretending that DA recovery is
@@ -2658,7 +2678,13 @@ Section McpProtocol.
        fast_commit_share_quorum_reached
          s entries (mss_commit_votes slot_state) &&
        entries_chunk_quorums_reached entries (mss_chunks slot_state)
-    then [MOutputSpeculative (recover_proposals s entries)]
+    then
+      match recover_proposals s entries (mss_chunks slot_state)
+        (map (fun vote => (commit_vote_voter vote, commit_vote_share vote))
+          (mss_commit_votes slot_state)) with
+      | Some vector => [MOutputSpeculative vector]
+      | None => []
+      end
     else [].
 
   (**

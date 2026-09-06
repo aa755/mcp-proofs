@@ -338,4 +338,385 @@ Section LocalRecovery.
     destruct Hmember as [[proposer' proposal] [Heq Hin]]. simpl in Heq.
     subst proposer'. exists proposal. exact Hin.
   Qed.
+
+  (** Every selected share really occurs in the caller's input. Verification
+      cannot create a share or borrow one from another slot. *)
+  Lemma recovery_shares_source s shares v share :
+    In (v, share) (recovery_shares s shares) ->
+    In v validators /\ In (v, share) shares /\ valid_share s v share = true.
+  Proof.
+    unfold recovery_shares. intro Hin. apply in_flat_map in Hin.
+    destruct Hin as [owner [Howner Hin]].
+    destruct (find (fun share => bool_decide (fst share = owner) &&
+      valid_share s owner (snd share)) shares) as [selected|] eqn:Hfind;
+      [|contradiction].
+    simpl in Hin. destruct Hin as [Hequal|[]]. subst selected.
+    apply find_some in Hfind. destruct Hfind as [Hin Hvalid].
+    apply Bool.andb_true_iff in Hvalid. destruct Hvalid as [Heq Hvalid].
+    apply bool_decide_eq_true in Heq. simpl in Heq, Hvalid. subst owner. auto.
+  Qed.
+
+  Lemma recovery_shares_distinct s shares :
+    List.NoDup validators -> List.NoDup (map fst (recovery_shares s shares)).
+  Proof.
+    unfold recovery_shares. intro Hnodup.
+    induction Hnodup as [|v rest Habsent Hrest IH]; simpl.
+    { constructor. }
+    destruct (find (fun share => bool_decide (fst share = v) &&
+      valid_share s v (snd share)) shares) as [[owner share]|] eqn:Hfind;
+      [|exact IH].
+    apply find_some in Hfind. destruct Hfind as [_ Hvalid].
+    apply Bool.andb_true_iff in Hvalid. destruct Hvalid as [Heq _].
+    apply bool_decide_eq_true in Heq. simpl in Heq. subst owner. simpl.
+    constructor; [|exact IH]. intro Hin. apply Habsent.
+    apply in_map_iff in Hin. destruct Hin as [[owner share'] [Heq Hin]].
+    simpl in Heq. subst owner. apply in_flat_map in Hin.
+    destruct Hin as [owner [Howner Hin]].
+    destruct (find (fun share => bool_decide (fst share = owner) &&
+      valid_share s owner (snd share)) shares) as [selected|] eqn:Hfound;
+      [|contradiction].
+    simpl in Hin. destruct Hin as [Hequal|[]]. subst selected.
+    apply find_some in Hfound. destruct Hfound as [_ Hvalid].
+    apply Bool.andb_true_iff in Hvalid. destruct Hvalid as [Heq _].
+    apply bool_decide_eq_true in Heq. simpl in Heq. subst owner. exact Howner.
+  Qed.
+
+  (** This is the availability guarantee needed by callers: every successful
+      recovery used a quorum of distinct registered owners' verified shares,
+      all present locally. No signature or certificate assumption is needed. *)
+  Theorem try_recover_share_availability s entries chunks shares vector :
+    try_recover s entries chunks shares = Some vector ->
+    exists available,
+      List.NoDup (map fst available) /\
+      mcp_quorum_size validators <= length available /\
+      (forall v share, In (v, share) available ->
+        In v validators /\ In (v, share) shares /\ valid_share s v share = true).
+  Proof.
+    intro Hrecover.
+    destruct (try_recover_key_material s entries chunks shares Hrecover)
+      as [Hvalidators [_ [Hcount _]]].
+    exists (recovery_shares s shares). split.
+    { apply recovery_shares_distinct. exact Hvalidators. }
+    split; [exact Hcount|]. intros v share. apply recovery_shares_source.
+  Qed.
+
+  Lemma recovery_symbols_source s proposer root chunks v symbol :
+    In (v, symbol) (recovery_symbols s proposer root chunks) ->
+    In v validators /\ exists chunk,
+      In chunk chunks /\ chunk_message_recipient chunk = v /\
+      chunk_header_slot (chunk_message_header chunk) = s /\
+      chunk_header_proposer (chunk_message_header chunk) = proposer /\
+      chunk_header_root (chunk_message_header chunk) = root /\
+      valid_chunk chunk = true /\ chunk_message_chunk chunk = symbol.
+  Proof.
+    unfold recovery_symbols. intro Hin. apply in_flat_map in Hin.
+    destruct Hin as [owner [Howner Hin]].
+    match type of Hin with context [find ?predicate chunks] =>
+      destruct (find predicate chunks) as [chunk|] eqn:Hfind end;
+      [|contradiction].
+    simpl in Hin. destruct Hin as [Heq|[]]. inversion Heq; subst owner symbol.
+    apply find_some in Hfind. destruct Hfind as [Hin Hvalid].
+    apply Bool.andb_true_iff in Hvalid. destruct Hvalid as [Hidentity Hvalid].
+    apply bool_decide_eq_true in Hidentity.
+    split; [exact Howner|]. exists chunk. intuition.
+  Qed.
+
+  Lemma recovery_symbols_distinct s proposer root chunks :
+    List.NoDup validators ->
+    List.NoDup (map fst (recovery_symbols s proposer root chunks)).
+  Proof.
+    unfold recovery_symbols. intro Hnodup.
+    induction Hnodup as [|v rest Habsent Hrest IH]; simpl.
+    { constructor. }
+    match goal with |- context [find ?predicate chunks] =>
+      destruct (find predicate chunks) as [chunk|] eqn:Hfind end; [|exact IH].
+    simpl. constructor; [|exact IH]. intro Hin. apply Habsent.
+    apply in_map_iff in Hin. destruct Hin as [[owner symbol] [Heq Hin]].
+    simpl in Heq. subst owner. apply in_flat_map in Hin.
+    destruct Hin as [owner [Howner Hin]].
+    match type of Hin with context [find ?predicate chunks] =>
+      destruct (find predicate chunks) as [selected|] end; [|contradiction].
+    simpl in Hin. destruct Hin as [Heq|[]]. inversion Heq; subst owner.
+    exact Howner.
+  Qed.
+
+  (** Merkle verification binds a verified leaf to the codeword's indexed
+      symbol. This is a primitive commitment law, not a statement that any
+      Chorus message is eventually sent or any proposal is recovered. *)
+  Hypothesis verified_leaf_binding : forall chunk ciphertext,
+    valid_chunk chunk = true ->
+    commit_codeword (map (fun v => (v, encode ciphertext v)) validators) =
+      chunk_header_root (chunk_message_header chunk) ->
+    chunk_message_chunk chunk = encode ciphertext (chunk_message_recipient chunk).
+
+  (** Erasure decoding reconstructs a codeword from sufficiently many distinct
+      correct indexed symbols. It imposes no behavior on a malformed codeword. *)
+  Hypothesis decode_correct : forall ciphertext symbols,
+    List.NoDup (map fst symbols) ->
+    mcp_fallback_qc_size validators <= length symbols ->
+    Forall (fun pair : Validator * Chunk =>
+      In (fst pair) validators /\ snd pair = encode ciphertext (fst pair)) symbols ->
+    decode symbols = Some ciphertext.
+
+  (** The canonical key is specification-only: [try_recover] can obtain a key
+      only by calling [reconstruct_key] on the supplied, verified shares. *)
+  Variable slot_key : SlotT -> DecryptionKey.
+  Hypothesis reconstruct_key_correct : forall s shares,
+    List.NoDup (map fst shares) ->
+    mcp_quorum_size validators <= length shares ->
+    Forall (fun pair : Validator * Share =>
+      In (fst pair) validators /\ valid_share s (fst pair) (snd pair) = true) shares ->
+    reconstruct_key s shares = Some (slot_key s).
+
+  Lemma recovery_symbols_decode s proposer root chunks ciphertext :
+    List.NoDup validators ->
+    mcp_fallback_qc_size validators <=
+      length (recovery_symbols s proposer root chunks) ->
+    commit_codeword (map (fun v => (v, encode ciphertext v)) validators) = root ->
+    decode (recovery_symbols s proposer root chunks) = Some ciphertext.
+  Proof.
+    intros Hvalidators Hcount Hroot. apply decode_correct.
+    { apply recovery_symbols_distinct. exact Hvalidators. }
+    { exact Hcount. }
+    apply Forall_forall. intros [v symbol] Hin. simpl.
+    apply recovery_symbols_source in Hin.
+    destruct Hin as [Hv [chunk [Hin [Hrecipient [_ [_ [Hchunk [Hvalid Hsymbol]]]]]]]].
+    split; [exact Hv|]. rewrite <- Hsymbol, <- Hrecipient.
+    apply verified_leaf_binding; [exact Hvalid|]. congruence.
+  Qed.
+
+  Lemma recovery_shares_reconstruct s shares :
+    List.NoDup validators ->
+    mcp_quorum_size validators <= length (recovery_shares s shares) ->
+    reconstruct_key s (recovery_shares s shares) = Some (slot_key s).
+  Proof.
+    intros Hvalidators Hcount. apply reconstruct_key_correct.
+    { apply recovery_shares_distinct. exact Hvalidators. }
+    { exact Hcount. }
+    apply Forall_forall. intros [v share] Hin. simpl.
+    apply recovery_shares_source in Hin. tauto.
+  Qed.
+
+  (** Sufficient verified chunks for a valid committed codeword cannot make
+      one receiver output bottom while another outputs that codeword. *)
+  Lemma recover_entry_committed s key chunks entry root ciphertext :
+    List.NoDup validators ->
+    entry_slot entry = s -> entry_root entry = Some root ->
+    mcp_fallback_qc_size validators <=
+      length (recovery_symbols s (entry_proposer entry) root chunks) ->
+    commit_codeword (map (fun v => (v, encode ciphertext v)) validators) = root ->
+    recover_entry s key chunks entry =
+      Some (recover_plaintext s (entry_proposer entry) key ciphertext).
+  Proof.
+    intros Hvalidators Hslot Hroot Hcount Hcommitted.
+    unfold recover_entry. rewrite bool_decide_true; [|exact Hslot].
+    rewrite Hroot, bool_decide_true; [|exact Hcount].
+    rewrite (recovery_symbols_decode s (entry_proposer entry) chunks ciphertext
+      Hvalidators Hcount Hcommitted).
+    rewrite bool_decide_true; [reflexivity|exact Hcommitted].
+  Qed.
+
+  Lemma recover_entry_sufficient s key chunks entry result root :
+    entry_root entry = Some root ->
+    recover_entry s key chunks entry = Some result ->
+    entry_slot entry = s /\ mcp_fallback_qc_size validators <=
+      length (recovery_symbols s (entry_proposer entry) root chunks).
+  Proof.
+    intros Hroot. unfold recover_entry.
+    case_bool_decide; [|discriminate]. rewrite Hroot.
+    case_bool_decide; [auto|discriminate].
+  Qed.
+
+  Lemma recover_entry_consistent s key chunks chunks' entry result result' :
+    List.NoDup validators ->
+    recover_entry s key chunks entry = Some result ->
+    recover_entry s key chunks' entry = Some result' -> result = result'.
+  Proof.
+    intros Hvalidators Hleft Hright.
+    unfold recover_entry in Hleft, Hright.
+    case_bool_decide as Hslot; [|discriminate].
+    destruct (entry_root entry) as [root|] eqn:Hroot.
+    2: { congruence. }
+    case_bool_decide as Hcount'; [|discriminate].
+    case_bool_decide as Hcount; [|discriminate].
+    destruct (decode (recovery_symbols s (entry_proposer entry) root chunks))
+      as [ciphertext|] eqn:Hdecode.
+    { case_bool_decide as Hcommitted.
+      { rewrite (recovery_symbols_decode s (entry_proposer entry) chunks' ciphertext
+          Hvalidators Hcount' Hcommitted) in Hright.
+        rewrite bool_decide_true in Hright; [congruence|exact Hcommitted]. }
+      destruct (decode (recovery_symbols s (entry_proposer entry) root chunks'))
+        as [other|] eqn:Hdecode'; [|congruence].
+      case_bool_decide as Hother; [|congruence].
+      pose proof (recovery_symbols_decode s (entry_proposer entry) chunks other
+        Hvalidators Hcount Hother) as Heq.
+      assert (ciphertext = other) by congruence. subst other. contradiction. }
+    destruct (decode (recovery_symbols s (entry_proposer entry) root chunks'))
+      as [other|] eqn:Hdecode'; [|congruence].
+    case_bool_decide as Hother; [|congruence].
+    pose proof (recovery_symbols_decode s (entry_proposer entry) chunks other
+      Hvalidators Hcount Hother). congruence.
+  Qed.
+
+  Lemma recover_entries_consistent s key chunks chunks' entries proposers left right :
+    List.NoDup validators ->
+    recover_entries s key chunks entries proposers = Some left ->
+    recover_entries s key chunks' entries proposers = Some right -> left = right.
+  Proof.
+    intro Hvalidators. revert left right.
+    induction proposers as [|proposer rest IH]; intros left right; simpl.
+    { congruence. }
+    destruct (find (fun entry => bool_decide (entry_proposer entry = proposer))
+      entries) as [entry|]; [|discriminate].
+    destruct (recover_entry s key chunks entry) as [result|] eqn:Hresult;
+      [|discriminate].
+    destruct (recover_entries s key chunks entries rest) as [tail|] eqn:Htail;
+      [|discriminate].
+    destruct (recover_entry s key chunks' entry) as [result'|] eqn:Hresult';
+      [|discriminate].
+    destruct (recover_entries s key chunks' entries rest) as [tail'|] eqn:Htail';
+      [|discriminate].
+    intros Hleft Hright. inversion Hleft; inversion Hright; subst left right.
+    f_equal.
+    { f_equal. eapply recover_entry_consistent; eauto. }
+    apply IH; reflexivity.
+  Qed.
+
+  (** Agreement is derived from primitive binding/correctness, not assumed
+      for the recovery construction. The caches and share subsets may differ. *)
+  Theorem try_recover_consistent s entries chunks chunks' shares shares' left right :
+    try_recover s entries chunks shares = Some left ->
+    try_recover s entries chunks' shares' = Some right -> left = right.
+  Proof.
+    intros Hleft Hright.
+    pose proof (try_recover_slot s entries chunks shares Hleft) as Hslot.
+    pose proof (try_recover_slot s entries chunks' shares' Hright) as Hslot'.
+    destruct (try_recover_key_material s entries chunks shares Hleft)
+      as [Hvalidators [_ [Hcount [key [Hkey Hentries]]]]].
+    destruct (try_recover_key_material s entries chunks' shares' Hright)
+      as [_ [_ [Hcount' [key' [Hkey' Hentries']]]]].
+    rewrite (recovery_shares_reconstruct s shares Hvalidators Hcount) in Hkey.
+    rewrite (recovery_shares_reconstruct s shares' Hvalidators Hcount') in Hkey'.
+    inversion Hkey; inversion Hkey'; subst key key'.
+    assert (Hsame : pv_entries left = pv_entries right).
+    { eapply recover_entries_consistent; eauto. }
+    destruct left, right; simpl in *. subst. reflexivity.
+  Qed.
+
+  (** Readiness describes input bytes, not a consensus-progress premise.
+      Every selected proposer has an entry and every positive entry has enough
+      validated, distinct local symbols. Malformed coding resolves to bottom. *)
+  Definition recovery_entries_ready
+      (s : SlotT) (entries : list EntryT) (chunks : list ChunkT) : Prop :=
+    forall proposer, In proposer (slot_proposers s) -> exists entry,
+      find (fun e => bool_decide (entry_proposer e = proposer)) entries = Some entry /\
+      entry_slot entry = s /\
+      forall root, entry_root entry = Some root ->
+        mcp_fallback_qc_size validators <=
+          length (recovery_symbols s proposer root chunks).
+
+  Lemma recover_entries_complete s key entries chunks proposers :
+    (forall proposer, In proposer proposers -> exists entry,
+      find (fun e => bool_decide (entry_proposer e = proposer)) entries = Some entry /\
+      entry_slot entry = s /\
+      forall root, entry_root entry = Some root ->
+        mcp_fallback_qc_size validators <=
+          length (recovery_symbols s proposer root chunks)) ->
+    exists result, recover_entries s key chunks entries proposers = Some result.
+  Proof.
+    induction proposers as [|proposer rest IH]; intro Hready; simpl.
+    { eexists. reflexivity. }
+    destruct (Hready proposer (or_introl eq_refl))
+      as [entry [Hfind [Hslot Hchunks]]].
+    destruct IH as [tail Htail].
+    { intros other Hin. apply Hready. right. exact Hin. }
+    rewrite Hfind, Htail.
+    pose proof Hfind as Hidentity. apply find_some in Hidentity.
+    destruct Hidentity as [_ Hidentity]. apply bool_decide_eq_true in Hidentity.
+    unfold recover_entry. rewrite bool_decide_true; [|exact Hslot].
+    destruct (entry_root entry) as [root|] eqn:Hroot.
+    { rewrite bool_decide_true.
+      2: { rewrite Hidentity. apply Hchunks. reflexivity. }
+      destruct (decode (recovery_symbols s (entry_proposer entry) root chunks))
+        as [ciphertext|].
+      { case_bool_decide; eexists; reflexivity. }
+      eexists. reflexivity. }
+    eexists. reflexivity.
+  Qed.
+
+  Theorem try_recover_complete s entries chunks shares :
+    List.NoDup validators -> List.NoDup (slot_proposers s) ->
+    mcp_quorum_size validators <= length (recovery_shares s shares) ->
+    recovery_entries_ready s entries chunks ->
+    exists vector, try_recover s entries chunks shares = Some vector.
+  Proof.
+    intros Hvalidators Hproposers Hshares Hentries.
+    unfold try_recover. rewrite bool_decide_true; [|tauto].
+    rewrite (recovery_shares_reconstruct s shares Hvalidators Hshares).
+    destruct (recover_entries_complete (slot_key s) entries chunks
+      (slot_proposers s) Hentries)
+      as [result Hresult]. rewrite Hresult. eexists. reflexivity.
+  Qed.
+
+  Lemma recover_entries_lookup s key chunks entries proposers recovered proposer :
+    recover_entries s key chunks entries proposers = Some recovered ->
+    In proposer proposers -> exists entry result,
+      find (fun e => bool_decide (entry_proposer e = proposer)) entries = Some entry /\
+      recover_entry s key chunks entry = Some result /\ In (proposer, result) recovered.
+  Proof.
+    revert recovered. induction proposers as [|head rest IH]; intros recovered;
+      simpl; [tauto|].
+    destruct (find (fun e => bool_decide (entry_proposer e = head)) entries)
+      as [entry|] eqn:Hfind; [|discriminate].
+    destruct (recover_entry s key chunks entry) as [result|] eqn:Hentry;
+      [|discriminate].
+    destruct (recover_entries s key chunks entries rest) as [tail|] eqn:Htail;
+      [|discriminate].
+    intros Hresult Hin. inversion Hresult; subst recovered.
+    destruct Hin as [<-|Hin].
+    { exists entry, result. repeat split; auto. left. reflexivity. }
+    destruct (IH tail eq_refl Hin) as [other [value [Hother [Hvalue Hmember]]]].
+    exists other, value. repeat split; auto. right. exact Hmember.
+  Qed.
+
+  (** Correct primitive decryption/parsing of a committed ciphertext forces
+      its actual plaintext into a successful vector. Merely returning a
+      well-formed all-bottom vector cannot satisfy this theorem. The equations
+      are the usual correctness premises for the encryption/serialization
+      primitives, not an assumed property of [try_recover]. *)
+  Theorem try_recover_plaintext
+      s entries chunks shares vector proposer entry root ciphertext plaintext proposal signature :
+    try_recover s entries chunks shares = Some vector ->
+    In proposer (slot_proposers s) ->
+    find (fun e => bool_decide (entry_proposer e = proposer)) entries = Some entry ->
+    entry_root entry = Some root ->
+    commit_codeword (map (fun v => (v, encode ciphertext v)) validators) = root ->
+    ciphertext_context ciphertext = Some (s, proposer) ->
+    decrypt (slot_key s) ciphertext = Some plaintext ->
+    parse_proposal plaintext = Some (proposal, signature) ->
+    proposal_slot proposal = s -> proposal_proposer proposal = proposer ->
+    valid_payload_signature proposal signature = true ->
+    In (proposer, Some proposal) (pv_entries vector).
+  Proof.
+    intros Hrecover Hproposer Hfind Hroot Hcommit Hcontext Hdecrypt Hparse
+      Hslot Howner Hsignature.
+    destruct (try_recover_key_material s entries chunks shares Hrecover)
+      as [Hvalidators [_ [Hcount [key [Hkey Hentries]]]]].
+    rewrite (recovery_shares_reconstruct s shares Hvalidators Hcount) in Hkey.
+    inversion Hkey; subst key.
+    destruct (recover_entries_lookup s (slot_key s) chunks entries
+      (slot_proposers s) proposer Hentries Hproposer)
+      as [selected [result [Hselected [Hresult Hin]]]].
+    assert (selected = entry) by congruence. subst selected.
+    pose proof (recover_entry_sufficient s (slot_key s) chunks entry Hroot Hresult)
+      as [Hentry_slot Hchunks].
+    pose proof Hfind as Hidentity. apply find_some in Hidentity.
+    destruct Hidentity as [_ Hidentity]. apply bool_decide_eq_true in Hidentity.
+    rewrite (recover_entry_committed (slot_key s) chunks entry ciphertext
+      Hvalidators Hentry_slot Hroot Hchunks Hcommit) in Hresult.
+    rewrite Hidentity in Hresult. unfold recover_plaintext in Hresult.
+    rewrite Hcontext, bool_decide_true in Hresult; [|auto].
+    rewrite Hdecrypt, Hparse, bool_decide_true, Hsignature in Hresult; [|auto].
+    simpl in Hresult. inversion Hresult; subst result. exact Hin.
+  Qed.
 End LocalRecovery.
