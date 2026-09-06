@@ -70,9 +70,9 @@ Section McpPublicSafetyProofs.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVector Validator Payload.

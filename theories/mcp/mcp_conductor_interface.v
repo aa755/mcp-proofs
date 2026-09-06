@@ -56,9 +56,9 @@ Section McpConductorInterface.
   Variable proposal_merkle_proof :
     Proposal Validator Payload -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    Slot Validator -> Validator -> Root -> Validator -> Chunk.
+    Slot Validator -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    Slot Validator -> Validator -> Root -> Validator -> MerkleProof.
+    Slot Validator -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> Slot Validator -> Share.
   Variable recover_proposals :
     Slot Validator -> list (@Entry Validator Root) ->

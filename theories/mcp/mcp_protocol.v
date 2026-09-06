@@ -307,9 +307,9 @@ Section McpProtocol.
     leaving the concrete erasure-code operation abstract.
   *)
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list ChunkMessage -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list ChunkMessage -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals : SlotT -> list Entry -> ProposalVectorT.
   Variable fallback_decoded_root :
@@ -2449,7 +2449,8 @@ Section McpProtocol.
 
   Definition fallback_redissemination_messages
       (s : SlotT) (proposer : Validator) (root : Root)
-      (proposer_sig : Sig) : list (Validator * McpMessage) :=
+      (proposer_sig : Sig) (input_chunks : list ChunkMessage)
+      : list (Validator * McpMessage) :=
     let header := mkChunkHeader s proposer root proposer_sig in
     List.map
       (fun dst =>
@@ -2457,8 +2458,8 @@ Section McpProtocol.
           MMsgChunk
             (mkChunkMessage
                header dst
-               (fallback_reencoded_chunk s proposer root dst)
-               (fallback_reencoded_merkle_proof s proposer root dst))))
+               (fallback_reencoded_chunk s proposer root dst input_chunks)
+               (fallback_reencoded_merkle_proof s proposer root dst input_chunks))))
       validators.
 
   Definition fallback_signed_evidence_and_messages_for_proposer
@@ -2473,7 +2474,8 @@ Section McpProtocol.
           EvidenceFallbackSigned
             entry me (sign_fallback_entry me entry)
             (Some proposer_sig)),
-         fallback_redissemination_messages s proposer root proposer_sig)
+         fallback_redissemination_messages s proposer root proposer_sig
+           (mss_chunks slot_state))
     | None =>
         (fallback_signed_evidence_for_proposer me s slot_state proposer, [])
     end.

@@ -96,9 +96,9 @@ Section CadencePublicLiveness.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> @ProposalVector Validator Payload.
@@ -10338,6 +10338,19 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** The send keeps the successful decoder inputs. A signed root alone does
+      not permit constructing its codeword or Merkle openings. *)
+  Definition cadence_fallback_chunk_witness
+      (s : SlotT) (proposer : Validator) (root : Root)
+      (proposer_signature : Sig) (dst : Validator) (chunk : ChunkMessageT) : Prop :=
+    exists decoder_node votes input_chunks,
+      fallback_decoded_root decoder_node s proposer votes input_chunks =
+        Some (root, proposer_signature) /\
+      chunk = mkChunkMessage
+        (mkChunkHeader s proposer root proposer_signature) dst
+        (fallback_reencoded_chunk s proposer root dst input_chunks)
+        (fallback_reencoded_merkle_proof s proposer root dst input_chunks).
+
   Lemma cadence_positive_fallback_signed_evidence_sends_assigned_chunk
       (me : Validator) (s : SlotT)
       (slot_state :
@@ -10357,12 +10370,7 @@ Section CadencePublicLiveness.
     In dst validators ->
     exists root chunk,
       entry = mkEntry s proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader s proposer root proposer_signature)
-          dst
-          (fallback_reencoded_chunk s proposer root dst)
-          (fallback_reencoded_merkle_proof s proposer root dst) /\
+      cadence_fallback_chunk_witness s proposer root proposer_signature dst chunk /\
       In (dst, MMsgChunk chunk) messages.
   Proof.
     intros Hresult Hdst.
@@ -10381,7 +10389,9 @@ Section CadencePublicLiveness.
     exists root.
     eexists.
     split; [ reflexivity | ].
-    split; [ reflexivity | ].
+    split.
+    { exists me, (mss_votes slot_state), (mss_chunks slot_state).
+      split; [exact Hdecoded | reflexivity]. }
     unfold fallback_redissemination_messages.
     apply List.in_map_iff.
     exists dst.
@@ -10410,12 +10420,7 @@ Section CadencePublicLiveness.
     In dst validators ->
     exists root chunk,
       entry = mkEntry s proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader s proposer root proposer_signature)
-          dst
-          (fallback_reencoded_chunk s proposer root dst)
-          (fallback_reencoded_merkle_proof s proposer root dst) /\
+      cadence_fallback_chunk_witness s proposer root proposer_signature dst chunk /\
       In (dst, MMsgChunk chunk) messages.
   Proof.
     revert evidence messages.
@@ -10567,12 +10572,7 @@ Section CadencePublicLiveness.
     In dst validators ->
     exists root chunk,
       entry = mkEntry s proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader s proposer root proposer_signature)
-          dst
-          (fallback_reencoded_chunk s proposer root dst)
-          (fallback_reencoded_merkle_proof s proposer root dst) /\
+      cadence_fallback_chunk_witness s proposer root proposer_signature dst chunk /\
       mss_path_vote slot_state = PathVoteNone /\
       In (dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
@@ -10667,12 +10667,7 @@ Section CadencePublicLiveness.
     In dst validators ->
     exists root chunk,
       entry = mkEntry s proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader s proposer root proposer_signature)
-          dst
-          (fallback_reencoded_chunk s proposer root dst)
-          (fallback_reencoded_merkle_proof s proposer root dst) /\
+      cadence_fallback_chunk_witness s proposer root proposer_signature dst chunk /\
       mss_path_vote (get_slot_state s st) = PathVoteNone /\
       In (dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
@@ -10761,13 +10756,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot st) = PathVoteNone /\
       In (chunk_dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
@@ -10859,13 +10848,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot st) = PathVoteNone /\
       In (chunk_dst, MMsgChunk chunk) sent.
   Proof using sign validator_private_key.
@@ -11328,13 +11311,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
@@ -11442,13 +11419,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
@@ -11584,13 +11555,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
@@ -11643,13 +11608,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In (chunk_dst, CMsgChorus (MMsgChunk chunk)) sent.
   Proof using sign validator_private_key.
@@ -11702,13 +11661,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk chunk_packet,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       mss_path_vote (get_slot_state phase_slot (cls_chorus st)) = PathVoteNone /\
       In chunk_packet (@event_sent_packets CadencePublicTimedParamsT ev) /\
       tp_sender chunk_packet = tp_sender fallback_packet /\
@@ -11914,13 +11867,7 @@ Section CadencePublicLiveness.
     In chunk_dst validators ->
     exists phase_slot root chunk chunk_packet,
       entry = mkEntry phase_slot proposer (Some root) /\
-      chunk =
-        mkChunkMessage
-          (mkChunkHeader phase_slot proposer root proposer_signature)
-          chunk_dst
-          (fallback_reencoded_chunk phase_slot proposer root chunk_dst)
-          (fallback_reencoded_merkle_proof
-             phase_slot proposer root chunk_dst) /\
+      cadence_fallback_chunk_witness phase_slot proposer root proposer_signature chunk_dst chunk /\
       In chunk_packet (@event_sent_packets CadencePublicTimedParamsT ev) /\
       tp_sender chunk_packet = tp_sender fallback_packet /\
       tp_dst chunk_packet = chunk_dst /\
@@ -12142,18 +12089,15 @@ Section CadencePublicLiveness.
       as [phase_slot [decoded_root [chunk [chunk_packet
         [Hentry [Hchunk [Hchunk_packet [Hchunk_sender [Hchunk_dst
           [Hchunk_body Hchunk_time]]]]]]]]]].
+    destruct Hchunk as [decoder_node [decoder_votes [input_chunks [Hdecoded Hchunk]]]].
     exists source_event, chunk_packet, chunk.
     repeat split; try assumption.
     { rewrite Hchunk_sender. exact Hsender_honest. }
     {
       rewrite Hchunk.
-      eapply cadence_public_liveness_reencoded_chunks_verify.
-      { exact Henv. }
+      eapply (cadence_public_liveness_reencoded_chunks_verify Henv).
       { exact Hdst. }
-      rewrite Hentry in Hproposer_auth, Hroot.
-      cbn in Hproposer_auth, Hroot.
-      inversion Hroot; subst decoded_root.
-      exact Hproposer_auth.
+      exact Hdecoded.
     }
     {
       rewrite Hentry, Hchunk.

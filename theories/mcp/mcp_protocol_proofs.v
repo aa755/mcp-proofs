@@ -4428,9 +4428,9 @@ Section McpTimerHandlerProofs.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
@@ -6540,12 +6540,12 @@ Section McpTimerHandlerProofs.
 
   Lemma fallback_redissemination_messages_length
       (s : SlotT) (proposer : Validator) (root : Root)
-      (proposer_sig : Sig) :
+      (proposer_sig : Sig) (input_chunks : list ChunkMessageT) :
     length
       (@fallback_redissemination_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
          validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         s proposer root proposer_sig) =
+         s proposer root proposer_sig input_chunks) =
     length validators.
   Proof.
     unfold fallback_redissemination_messages.
@@ -9280,9 +9280,9 @@ Section McpNetHandlerProofs.
   Variable validators : list Validator.
   Variable phase_gap : nat.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVectorT.
@@ -21645,9 +21645,9 @@ Section McpWrapperExactOpenedProofs.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVector Validator Payload.
@@ -21885,9 +21885,9 @@ Section McpTimedExactOpenedProofs.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVectorT.

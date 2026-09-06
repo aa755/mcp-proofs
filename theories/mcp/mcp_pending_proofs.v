@@ -1151,9 +1151,9 @@ Section McpPendingProofs.
   Lemma slot_phase_step_preserves_pending_keys_nodup
       (phase_gap : nat)
       (fallback_reencoded_chunk :
-         SlotT -> Validator -> Root -> Validator -> Chunk)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> Chunk)
       (fallback_reencoded_merkle_proof :
-         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
       (fallback_decoded_root :
          Validator -> SlotT -> Validator ->
@@ -1256,9 +1256,9 @@ Section McpPendingProofs.
   Lemma slot_phase_timer_step_preserves_pending_keys_nodup
       (phase_gap : nat)
       (fallback_reencoded_chunk :
-         SlotT -> Validator -> Root -> Validator -> Chunk)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> Chunk)
       (fallback_reencoded_merkle_proof :
-         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
       (fallback_decoded_root :
          Validator -> SlotT -> Validator ->
@@ -1316,9 +1316,9 @@ Section McpPendingProofs.
   Lemma honest_timer_handler_preserves_pending_keys_nodup
       (phase_gap : nat)
       (fallback_reencoded_chunk :
-         SlotT -> Validator -> Root -> Validator -> Chunk)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> Chunk)
       (fallback_reencoded_merkle_proof :
-         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
       (fallback_decoded_root :
          Validator -> SlotT -> Validator ->
@@ -1377,9 +1377,9 @@ Section McpPendingProofs.
   Lemma honest_net_handler_preserves_pending_keys_nodup
       (phase_gap : nat)
       (fallback_reencoded_chunk :
-         SlotT -> Validator -> Root -> Validator -> Chunk)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> Chunk)
       (fallback_reencoded_merkle_proof :
-         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
       (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
       (fallback_decoded_root :
@@ -2031,9 +2031,9 @@ Section McpPendingProofs.
       {ByzantineData : Type}
       (phase_gap : nat)
       (fallback_reencoded_chunk :
-         SlotT -> Validator -> Root -> Validator -> Chunk)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> Chunk)
       (fallback_reencoded_merkle_proof :
-         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
       (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
       (fallback_decoded_root :
@@ -2123,9 +2123,9 @@ Section McpPendingProofs.
       {ByzantineData : Type}
       (phase_gap : nat)
       (fallback_reencoded_chunk :
-         SlotT -> Validator -> Root -> Validator -> Chunk)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> Chunk)
       (fallback_reencoded_merkle_proof :
-         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+         SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
       (fallback_decoded_root :
          Validator -> SlotT -> Validator ->
@@ -2207,9 +2207,9 @@ Section McpPendingProofs.
     Variable node_is_honest : Validator -> bool.
     Variable phase_gap clock_epsilon : nat.
     Variable fallback_reencoded_chunk :
-      SlotT -> Validator -> Root -> Validator -> Chunk.
+      SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
     Variable fallback_reencoded_merkle_proof :
-      SlotT -> Validator -> Root -> Validator -> MerkleProof.
+      SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
     Variable decrypt_share : Validator -> SlotT -> Share.
     Variable recover_proposals :
       SlotT -> list EntryT -> ProposalVector Validator Payload.

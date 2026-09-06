@@ -147,11 +147,13 @@ Section PrefixAgreementCounterexample.
 
   Definition audit_fallback_reencoded_chunk
       (_slot : @Slot bool) (_proposer : bool) (_root : bool)
-      (_recipient : bool) : bool := true.
+      (_recipient : bool) (_chunks : list (@ChunkMessage bool bool bool bool bool))
+      : bool := true.
 
   Definition audit_fallback_reencoded_merkle_proof
       (_slot : @Slot bool) (_proposer : bool) (_root : bool)
-      (_recipient : bool) : bool := true.
+      (_recipient : bool) (_chunks : list (@ChunkMessage bool bool bool bool bool))
+      : bool := true.
 
   Definition audit_decrypt_share (_validator : bool) (_slot : @Slot bool)
       : bool := true.

@@ -120,6 +120,43 @@ Section FallbackDecode.
     | None => None
     end.
 
+  (** Re-encoding consumes the same cache as decoding. The default branch only
+      makes this helper total; a positive fallback send proves it unreachable. *)
+  Definition fallback_reconstruct
+      (default_ciphertext : Ciphertext) (root : Root) (chunks : list ChunkT)
+      : Ciphertext :=
+    match decode (fallback_symbols root chunks) with
+    | Some ciphertext => ciphertext
+    | None => default_ciphertext
+    end.
+
+  Definition fallback_encode_chunk
+      (default_ciphertext : Ciphertext) (root : Root) (dst : Validator)
+      (chunks : list ChunkT) : Chunk :=
+    encode (fallback_reconstruct default_ciphertext root chunks) dst.
+
+  Definition fallback_encode_proof
+      (make_proof : Ciphertext -> Validator -> MerkleProof)
+      (default_ciphertext : Ciphertext) (root : Root) (dst : Validator)
+      (chunks : list ChunkT) : MerkleProof :=
+    make_proof (fallback_reconstruct default_ciphertext root chunks) dst.
+
+  Lemma fallback_ciphertext_decoded_witness root chunks :
+    fallback_ciphertext_decoded root chunks = true ->
+    exists ciphertext,
+      decode (fallback_symbols root chunks) = Some ciphertext /\
+      commit_codeword
+        (map (fun v => (v, encode ciphertext v)) validators) = root.
+  Proof.
+    unfold fallback_ciphertext_decoded.
+    destruct (bool_decide (mcp_fallback_qc_size validators <=
+      length (fallback_symbols root chunks))); [|discriminate].
+    destruct (decode (fallback_symbols root chunks)) as [ciphertext|]
+      eqn:Hdecode; [|discriminate].
+    intro Hroot. apply bool_decide_eq_true in Hroot.
+    exists ciphertext. auto.
+  Qed.
+
   Lemma fallback_decode_source me s proposer votes chunks root signature :
     fallback_decode me s proposer votes chunks = Some (root, signature) ->
     exists chunk,
@@ -215,5 +252,46 @@ Section FallbackDecode.
     apply fallback_decode_source in Hresult.
     destruct Hresult as [chunk [Hin [Hvalid [Hs [Hp Hrest]]]]].
     specialize (Hmissing chunk Hin). intuition.
+  Qed.
+
+  (** Re-encoding preserves an already validated header and a matching root.
+      Schedule and proposer authorization checks are preserved, not bypassed.
+      This does not require inversion of arbitrary signed roots. *)
+  Definition encoded_chunks_valid
+      (make_proof : Ciphertext -> Validator -> MerkleProof) : Prop :=
+    forall ciphertext source dst,
+      valid_chunk source = true ->
+      In dst validators ->
+      commit_codeword (map (fun v => (v, encode ciphertext v)) validators) =
+        chunk_header_root (chunk_message_header source) ->
+      valid_chunk
+        (mkChunkMessage (chunk_message_header source)
+          dst (encode ciphertext dst) (make_proof ciphertext dst)) = true.
+
+  Theorem fallback_decode_reencoded_valid
+      (make_proof : Ciphertext -> Validator -> MerkleProof)
+      (default_ciphertext : Ciphertext) :
+    encoded_chunks_valid make_proof ->
+    forall me s proposer votes chunks root signature dst,
+      In dst validators ->
+      fallback_decode me s proposer votes chunks = Some (root, signature) ->
+      valid_chunk (mkChunkMessage (mkChunkHeader s proposer root signature) dst
+        (fallback_encode_chunk default_ciphertext root dst chunks)
+        (fallback_encode_proof make_proof default_ciphertext root dst chunks)) = true.
+  Proof.
+    intros Hencode me s proposer votes chunks root signature dst Hdst Hdecoded.
+    pose proof Hdecoded as Hsource. apply fallback_decode_source in Hsource.
+    destruct Hsource as [source [_ [Hvalid [Hs [Hp [Hr Hsig]]]]]].
+    assert (Hheader : chunk_message_header source =
+      mkChunkHeader s proposer root signature).
+    { destruct (chunk_message_header source); cbn in *; congruence. }
+    apply fallback_decode_has_quorum in Hdecoded as [_ Hdecoded].
+    apply fallback_ciphertext_decoded_witness in Hdecoded
+      as [ciphertext [Hdecode Hroot]].
+    unfold fallback_encode_chunk, fallback_encode_proof, fallback_reconstruct.
+    rewrite Hdecode.
+    specialize (Hencode ciphertext source dst Hvalid Hdst).
+    rewrite Hheader in Hencode. cbn in Hencode.
+    exact (Hencode Hroot).
   Qed.
 End FallbackDecode.

@@ -74,9 +74,9 @@ Section McpLivenessProofs.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVectorT.
@@ -6932,12 +6932,13 @@ Section McpLivenessProofs.
 
   Lemma mcp_liveness_fallback_redissemination_messages_no_fallback_vote
       (s : SlotT) (proposer : Validator) (root : Root)
+      (input_chunks : list ChunkMessageT)
       (proposer_sig : Sig) (dst : Validator)
       (vote : FallbackVoteMessageT) :
     ~ In (dst, (MMsgFallbackVote vote : McpMessageT))
         (fallback_redissemination_messages
            validators fallback_reencoded_chunk
-           fallback_reencoded_merkle_proof s proposer root proposer_sig).
+           fallback_reencoded_merkle_proof s proposer root proposer_sig input_chunks).
   Proof.
     unfold fallback_redissemination_messages.
     intro Hin.
@@ -7089,11 +7090,12 @@ Section McpLivenessProofs.
 
   Lemma mcp_liveness_fallback_redissemination_messages_no_vote
       (s : SlotT) (proposer : Validator) (root : Root)
+      (input_chunks : list ChunkMessageT)
       (proposer_sig : Sig) (dst : Validator) (vote : VoteMessageT) :
     ~ In (dst, (MMsgVote vote : McpMessageT))
         (fallback_redissemination_messages
            validators fallback_reencoded_chunk
-           fallback_reencoded_merkle_proof s proposer root proposer_sig).
+           fallback_reencoded_merkle_proof s proposer root proposer_sig input_chunks).
   Proof.
     unfold fallback_redissemination_messages.
     intro Hin.

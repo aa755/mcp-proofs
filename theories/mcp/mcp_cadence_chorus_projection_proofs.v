@@ -89,9 +89,9 @@ Section McpCadenceChorusProjectionProofs.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> @ProposalVector Validator Payload.
@@ -12795,12 +12795,13 @@ Section McpCadenceChorusProjectionProofs.
 
   Lemma fallback_redissemination_messages_for_slot
       (s : SlotT) (proposer : Validator)
+      (input_chunks : list ChunkMessageT)
       (root : Root) (proposer_sig : Sig) :
     mcp_sent_messages_for_slot s
       (fallback_redissemination_messages
          validators fallback_reencoded_chunk
          fallback_reencoded_merkle_proof
-         s proposer root proposer_sig).
+         s proposer root proposer_sig input_chunks).
   Proof.
     unfold fallback_redissemination_messages.
     intros dst msg Hin.

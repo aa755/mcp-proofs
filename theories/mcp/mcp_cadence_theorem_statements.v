@@ -112,9 +112,9 @@ Section McpCadenceTheoremStatements.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVectorT.
@@ -1726,23 +1726,6 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_da_recovery_wf :
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
-    (**
-      Re-encoding a decoded proposal for a registered recipient produces a
-      chunk accepted by the DA/Merkle verifier.  This is correctness of the
-      erasure-code and Merkle-proof primitives; it does not assert that the
-      protocol performs a decode or sends the resulting chunk.
-    *)
-    cadence_public_liveness_reencoded_chunks_verify :
-      forall s proposer root proposer_signature recipient,
-        In recipient validators ->
-        proposer_signature = sign_proposal_root proposer s root ->
-        valid_chunk_message
-          (mkChunkMessage
-             (mkChunkHeader s proposer root proposer_signature)
-             recipient
-             (fallback_reencoded_chunk s proposer root recipient)
-             (fallback_reencoded_merkle_proof
-                s proposer root recipient)) = true;
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
     (**
@@ -1807,7 +1790,23 @@ Section McpCadenceTheoremStatements.
       forall me s proposer votes chunks root proposer_signature,
         fallback_decoded_root me s proposer votes chunks =
           Some (root, proposer_signature) ->
-        proposer_signature = sign_proposal_root proposer s root
+        proposer_signature = sign_proposal_root proposer s root;
+    (** Internal implementation obligation: the successful decoder establishes
+        a codeword witness for the very chunks supplied to re-encoding. No
+        assertion is made for arbitrary signed roots. The executable instance
+        proves this field from encode/Merkle correctness. *)
+    cadence_public_liveness_reencoded_chunks_verify :
+      forall me s proposer votes chunks root proposer_signature recipient,
+        In recipient validators ->
+        fallback_decoded_root me s proposer votes chunks =
+          Some (root, proposer_signature) ->
+        valid_chunk_message
+          (mkChunkMessage
+             (mkChunkHeader s proposer root proposer_signature)
+             recipient
+             (fallback_reencoded_chunk s proposer root recipient chunks)
+             (fallback_reencoded_merkle_proof
+                s proposer root recipient chunks)) = true
   }.
 
   (**
@@ -1880,9 +1879,9 @@ Section McpCadencePublicSafetyStatement.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
 
   (** Third-party erasure-code reconstruction operation. *)

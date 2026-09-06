@@ -648,9 +648,9 @@ Section CadenceConcreteSafety.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> @ProposalVector Validator Payload.
@@ -6158,6 +6158,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_fallback_redissemination_messages_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (s : SlotT) (proposer : Validator) (root : Root)
+      (input_chunks : list ChunkMessageT)
       (proposer_signature : Sig) :
     cadence_concrete_signature_safe tr t proposer_signature ->
     Forall
@@ -6168,7 +6169,7 @@ Section CadenceConcreteSafety.
       (fallback_redissemination_messages
         validators fallback_reencoded_chunk
         fallback_reencoded_merkle_proof
-        s proposer root proposer_signature).
+        s proposer root proposer_signature input_chunks).
   Proof.
     intros Hsignature.
     unfold fallback_redissemination_messages.
@@ -20528,13 +20529,14 @@ Section CadenceConcreteSafety.
 
   Lemma cadence_fallback_redissemination_message_is_chunk
       (s : SlotT) (proposer : Validator) (root : Root)
+      (input_chunks : list ChunkMessageT)
       (proposer_signature : Sig)
       (dst : Validator) (msg : McpMessageT) :
     In (dst, msg)
       (fallback_redissemination_messages
         validators fallback_reencoded_chunk
         fallback_reencoded_merkle_proof
-        s proposer root proposer_signature) ->
+        s proposer root proposer_signature input_chunks) ->
     exists chunk, msg = MMsgChunk chunk.
   Proof.
     intros Hin.
@@ -31633,12 +31635,13 @@ Section CadenceConcreteSafety.
 
   Lemma cadence_fallback_redissemination_sends_no_first_round_vote
       (s : SlotT) (proposer dst : Validator) (root : Root)
+      (input_chunks : list ChunkMessageT)
       (proposer_sig : Sig) (vote : VoteMessageT) :
     ~ In (dst, (MMsgVote vote : McpMessageT))
         (fallback_redissemination_messages
           validators fallback_reencoded_chunk
           fallback_reencoded_merkle_proof
-          s proposer root proposer_sig).
+          s proposer root proposer_sig input_chunks).
   Proof.
     intros Hin.
     unfold fallback_redissemination_messages in Hin.

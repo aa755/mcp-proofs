@@ -3,9 +3,9 @@
 
   This instantiates the existing composed proof with [fallback_decode] and
   unit-valued MVBA callback tokens. Decoder provenance, decoder signature
-  authenticity, and the MVBA verifier/validity adapter are proved here, not
-  assumed. Network and clock bounds and the certified-finalization/log
-  conclusions are unchanged.
+  authenticity, re-encoded chunk validity, and the MVBA verifier/validity
+  adapter are proved here, not assumed. Network and clock bounds and the
+  certified-finalization/log conclusions are unchanged.
 
   The erasure-code, Merkle, signature, ACS, and distributed-MVBA primitives
   remain abstract. [cadence_decoded_liveness_holds] states their contracts
@@ -82,10 +82,6 @@ Section CadenceDecodedModel.
   Variable proposal_root : ProposalT -> Root.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
-  Variable fallback_reencoded_chunk :
-    SlotT -> Validator -> Root -> Validator -> Chunk.
-  Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list EntryT -> @ProposalVector Validator Payload.
@@ -125,6 +121,20 @@ Section CadenceDecodedModel.
   Variable decode : list (Validator * Chunk) -> option Ciphertext.
   Variable encode : Ciphertext -> Validator -> Chunk.
   Variable commit_codeword : list (Validator * Chunk) -> Root.
+  Variable make_merkle_proof : Ciphertext -> Validator -> MerkleProof.
+  Variable default_ciphertext : Ciphertext.
+
+  Let fallback_reencoded_chunk
+      (_s : SlotT) (_proposer : Validator) (root : Root) (dst : Validator)
+      (chunks : list ChunkMessageT) : Chunk :=
+    fallback_encode_chunk validators valid_chunk_message decode encode
+      default_ciphertext root dst chunks.
+
+  Let fallback_reencoded_merkle_proof
+      (_s : SlotT) (_proposer : Validator) (root : Root) (dst : Validator)
+      (chunks : list ChunkMessageT) : MerkleProof :=
+    fallback_encode_proof validators valid_chunk_message decode make_merkle_proof
+      default_ciphertext root dst chunks.
 
   (** A signature-bearing header is found in the actual chunk cache, never
       synthesized from a decoded root or from another proposer's header. *)
@@ -350,19 +360,23 @@ Section CadenceDecodedModel.
     initialized_timed_execution tr net ->
     CadenceSafetyPrimitiveEnvironment registered_signer tr net ->
     decoded_chunk_header_sound ->
+    encoded_chunks_valid validators valid_chunk_message encode commit_codeword
+      make_merkle_proof ->
     CadenceLivenessPrimitiveEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots tr net ->
     cadence_public_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof.
-    intros Hexec Hsafety Hchunks Hlive.
+    intros Hexec Hsafety Hchunks Hencode Hlive.
     eapply cadence_public_liveness_target_holds.
     { exact Hexec. }
     { apply cadence_decoded_safety_adapter. exact Hsafety. }
     constructor.
     { exact Hlive. }
-    apply fallback_decode_authentic. exact Hchunks.
+    { apply fallback_decode_authentic. exact Hchunks. }
+    intros me s proposer votes chunks root signature dst Hdst Hdecoded.
+    eapply fallback_decode_reencoded_valid; eauto.
   Qed.
 End CadenceDecodedModel.
 
@@ -372,3 +386,22 @@ Print Assumptions cadence_decoded_safety_holds.
 Print Assumptions cadence_decoded_liveness_holds.
 Unset Printing Fully Qualified.
 (* end hide *)
+
+(** Fully qualified assumption audit (notation rendered in ASCII).
+    Configuration and the explicit environment/primitive premises are
+    universally quantified theorem arguments, not global axioms.
+<<
+Print Assumptions cadence_decoded_safety_holds.
+Axioms:
+Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
+  forall (U : Type) (p : U) (Q : U -> Type) (x : Q p) (h : p = p),
+    x = Corelib.Init.Logic.eq_rect p Q x p h
+
+Print Assumptions cadence_decoded_liveness_holds.
+Axioms:
+Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
+  forall (U : Type) (p : U) (Q : U -> Type) (x : Q p) (h : p = p),
+    x = Corelib.Init.Logic.eq_rect p Q x p h
+Stdlib.Logic.Classical_Prop.classic : forall P : Prop, P \/ ~ P
+>>
+*)

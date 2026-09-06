@@ -229,9 +229,9 @@ Section HonestShareSupport.
   Variable sign_entry sign_fallback_entry : Validator -> EntryT -> Sig.
   Variable sign_fallback_slot : Validator -> SlotT -> Sig.
   Variable sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig.
-  Variable fallback_reencoded_chunk : SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_chunk : SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> Chunk.
   Variable fallback_reencoded_merkle_proof :
-    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable valid_chunk_message : ChunkT -> bool.
   Variable valid_vote_message : Validator -> VoteT -> bool.
   Variable valid_fast_metablock valid_mvba_input : MbT -> bool.
@@ -519,11 +519,11 @@ Section HonestShareSupport.
   Qed.
 
 
-  Local Lemma fallback_redissemination_shares s proposer root sig :
+  Local Lemma fallback_redissemination_shares s proposer root sig input_chunks :
     Forall (fun item => Forall P (mcp_message_shares (snd item)))
       (fallback_redissemination_messages (Share:=Share) (FastCommitCert:=FastCertT)
         (MvbaCert:=MvbaCert) validators fallback_reencoded_chunk
-        fallback_reencoded_merkle_proof s proposer root sig).
+        fallback_reencoded_merkle_proof s proposer root sig input_chunks).
   Proof.
     unfold fallback_redissemination_messages.
     apply Forall_forall. intros item Hin.
