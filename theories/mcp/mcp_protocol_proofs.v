@@ -7097,18 +7097,23 @@ Section McpInputHandlerProofs.
     repeat match goal with
     | H : In _ [] |- _ => contradiction
     | H : In _ (_ :: _) |- _ => simpl in H
+    | H : MOutputOpened _ = _ \/ _ |- _ => destruct H as [H|H]
     | H : _ \/ False |- _ => destruct H as [H|H]; [|contradiction]
     | H : MOutputOpened _ = MOutputOpened _ |- _ => inversion H; clear H; subst
     | H : MOutputOpened _ = MOutputFinalized _ |- _ => discriminate H
     | H : MOutputOpened _ = MOutputCompleted _ |- _ => discriminate H
     | H : MOutputOpened _ = MOutputLog _ |- _ => discriminate H
+    | H : MOutputLog _ = MOutputLog _ |- _ => inversion H; clear H; subst
+    | H : MOutputLog _ = MOutputFinalized _ |- _ => discriminate H
+    | H : MOutputLog _ = MOutputCompleted _ |- _ => discriminate H
+    | H : MOutputLog _ = MOutputOpened _ |- _ => discriminate H
     | H : slot_number_completed ?n
             (mls_completed_slots (open_slot_and_skip_lower ?s ?st)) = true |- _ =>
         let Hprevious := fresh "Hprevious" in
         destruct (open_slot_and_skip_lower_completed_slots_source s st n H)
           as [Hprevious | []]; clear H
     end;
-    eauto using slot_number_opened_open_slot_and_skip_lower,
+    eauto using in_eq, slot_number_opened_open_slot_and_skip_lower,
       open_slot_and_skip_lower_skips_lower_unopened_uncompleted,
       open_slot_and_skip_lower_opened_slots_source,
       open_slot_and_skip_lower_exact_opened_slots_source,
@@ -7408,7 +7413,7 @@ Section McpInputHandlerProofs.
             { inversion Hin; reflexivity. }
             discriminate.
           }
-          destruct Hin as [Hin | []]. discriminate.
+          destruct Hin as [Hin | [Hin | []]]; inversion Hin; reflexivity.
         }
         inversion Hhandler; subst; simpl in Hin.
         destruct Hin as [Hin | [Hin | []]].
@@ -7517,8 +7522,9 @@ Section McpInputHandlerProofs.
                (open_slot_and_skip_lower s st));
             expose_finalization_recovery Hhandler ltac:(
               inversion Hhandler; subst; simpl in Hin;
-              destruct Hin as [Hin | []]; inversion Hin; subst opened;
-              apply slot_number_opened_open_slot_and_skip_lower);
+              destruct Hin as [Hin | [Hin | []]];
+              [inversion Hin; subst opened;
+               apply slot_number_opened_open_slot_and_skip_lower | discriminate]);
             inversion Hhandler; subst; simpl in Hin.
           {
             destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
@@ -11522,7 +11528,8 @@ Section McpNetHandlerProofs.
     log = mls_log st'.
   Proof.
     expose_finalization_recovery_goal ltac:(
-      intros Hhandler Hin; inversion Hhandler; subst; contradiction).
+      intros Hhandler Hin; inversion Hhandler; subst; simpl in Hin;
+      intuition congruence).
     unfold finalize_retained_certificate, emit_finalization_outputs.
     simpl.
     intros Hhandler Hin.
@@ -12068,7 +12075,8 @@ Section McpNetHandlerProofs.
     In pv (mls_finalized_vectors st').
   Proof.
     expose_finalization_recovery_goal ltac:(
-      intros Hhandler Hin; inversion Hhandler; subst; contradiction).
+      intros Hhandler Hin; inversion Hhandler; subst; simpl in Hin;
+      intuition congruence).
     unfold finalize_retained_certificate, emit_finalization_outputs.
     simpl.
     intros Hhandler Hin.
@@ -12633,7 +12641,8 @@ Section McpNetHandlerProofs.
     slot_number_completed slot_no (mls_completed_slots st') = true.
   Proof.
     expose_finalization_recovery_goal ltac:(
-      intros Hhandler Hin; inversion Hhandler; subst; contradiction).
+      intros Hhandler Hin; inversion Hhandler; subst; simpl in Hin;
+      intuition congruence).
     unfold finalize_retained_certificate, emit_finalization_outputs.
     simpl.
     intros Hhandler Hin.
@@ -13200,7 +13209,8 @@ Section McpNetHandlerProofs.
     slot_no = slot_number (retained_finalization_slot cert).
   Proof.
     expose_finalization_recovery_goal ltac:(
-      intros Hhandler Hin; inversion Hhandler; subst; contradiction).
+      intros Hhandler Hin; inversion Hhandler; subst; simpl in Hin;
+      intuition congruence).
     unfold finalize_retained_certificate, emit_finalization_outputs.
     simpl.
     intros Hhandler Hin.
@@ -13892,7 +13902,8 @@ Section McpNetHandlerProofs.
     ~ In (MOutputOpened opened) outputs.
   Proof.
     expose_finalization_recovery_goal ltac:(
-      intros Hhandler Hin; inversion Hhandler; subst; contradiction).
+      intros Hhandler Hin; inversion Hhandler; subst; simpl in Hin;
+      intuition congruence).
     unfold finalize_retained_certificate, emit_finalization_outputs.
     simpl.
     intros Hhandler Hin.

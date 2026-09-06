@@ -1926,7 +1926,12 @@ Section McpProtocol.
         (outputs,
          update_slot_state s mark_slot_finalized st',
          broadcast (retained_finalization_recovery_message cert st))
-    | None => ([], st, broadcast (retained_finalization_message cert))
+    | None =>
+        (* Opening this slot may have flushed older finalized slots into the
+           log before attempting recovery. Publish that snapshot, not a new
+           finalization, even when this certificate must remain pending. *)
+        ([MOutputLog (mls_log st)], st,
+         broadcast (retained_finalization_message cert))
     end.
 
   (**
