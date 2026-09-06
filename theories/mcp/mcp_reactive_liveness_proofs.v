@@ -4294,7 +4294,7 @@ Section McpReactiveLivenessProofs.
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT)
       (vote : VoteMessageT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net (vote_message_slot vote) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -4346,7 +4346,7 @@ Section McpReactiveLivenessProofs.
          (tr:=tr) (net:=net) (p:=p)
          (outputs:=outputs) (new_packets:=new_packets)
          ev_delivery ev_open (BufferedVote vote)
-         Hexec (Himplementation _) Hhonest_dst Hin_delivery Hdelivery Hbody
+         Hexec Himplementation Hhonest_dst Hin_delivery Hdelivery Hbody
          (conj Hmember Hvalid) Hin_open Hdelivery_before_open
          Hopen_input Hopened)
       as
@@ -4619,7 +4619,7 @@ Section McpReactiveLivenessProofs.
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT)
       (vote : FallbackVoteMessageT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net (fallback_vote_slot vote) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -4671,7 +4671,7 @@ Section McpReactiveLivenessProofs.
          (tr:=tr) (net:=net) (p:=p)
          (outputs:=outputs) (new_packets:=new_packets)
          ev_delivery ev_open (BufferedFallbackVote vote)
-         Hexec (Himplementation _) Hhonest_dst Hin_delivery Hdelivery Hbody
+         Hexec Himplementation Hhonest_dst Hin_delivery Hdelivery Hbody
          (conj Hmember Hvalid) Hin_open Hdelivery_before_open
          Hopen_input Hopened)
       as
@@ -5004,7 +5004,7 @@ Section McpReactiveLivenessProofs.
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT)
       (vote : VoteMessageT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net (vote_message_slot vote) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -5103,7 +5103,7 @@ Section McpReactiveLivenessProofs.
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT)
       (vote : FallbackVoteMessageT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net (fallback_vote_slot vote) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -5561,7 +5561,7 @@ Section McpReactiveLivenessProofs.
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (v dst : Validator)
       (ev_open_v : McpEventT) (progress_cutoff : GlobalTime) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -5763,7 +5763,7 @@ Section McpReactiveLivenessProofs.
       (pre post : list McpEventT)
       (net_before net_after : McpNetworkT)
       (st_before : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -5929,7 +5929,7 @@ Section McpReactiveLivenessProofs.
       (mcp_reactive_open_honest_vote_delivery_witness
          (GST:=GST) (timer_lag:=timer_lag)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) s (v:=v) (dst:=dst)
+         (tr:=tr) (net:=net) (s:=s) (v:=v) (dst:=dst)
          ev_open_v (progress_cutoff:=te_time ev_fallback)
          Himplementation Hexec Hclock Hreliable Hhonest_v Hhonest_dst Hwatched
          Hin_open_v Hopen_input_v Hopened_v
@@ -6092,7 +6092,7 @@ Section McpReactiveLivenessProofs.
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (v dst : Validator)
       (ev_open_v ev_open_dst : McpEventT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -6310,7 +6310,8 @@ Section McpReactiveLivenessProofs.
          (tr:=tr) (net:=net) (p:=delivered_packet)
          (outputs:=outputs) (new_packets:=new_packets)
          deliver_ev ev_open_dst (vote:=vote)
-         Himplementation Hexec Hreliable Hhonest_delivered_dst
+         ltac:(rewrite Hslot; exact Himplementation)
+         Hexec Hreliable Hhonest_delivered_dst
          (eq_rect _ (fun slot => In slot watched_slots)
             Hwatched _ (eq_sym Hslot))
          Hin_deliver Hdeliver Hdelivered_body Hmember Hvalid_voter
@@ -6392,7 +6393,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (dst : Validator) (st_final : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -6532,7 +6533,7 @@ Section McpReactiveLivenessProofs.
          (GST:=GST) (timer_lag:=timer_lag)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net)
-         s (v:=v) (dst:=dst) ev_open_v ev_open_dst
+         (s:=s) (v:=v) (dst:=dst) ev_open_v ev_open_dst
          Himplementation Hexec Hclock Hreliable Hhonest_v Hhonest_dst Hwatched
          Hin_open_v Hopen_input_v Hopened_v
          (fun opened Hopened =>
@@ -6825,13 +6826,13 @@ Section McpReactiveLivenessProofs.
       end of an execution also covers each earlier cache. *)
   Lemma mcp_reactive_recovery_implementation_prefix
       (net net' : McpNetworkT) (suffix : list McpEventT) :
-    (forall s, mcp_recovery_implementation_for_slot net' s) ->
+    forall s, mcp_recovery_implementation_for_slot net' s ->
     timed_step_star net net' suffix ->
-    forall s, mcp_recovery_implementation_for_slot net s.
+    mcp_recovery_implementation_for_slot net s.
   Proof.
-    intros Himplementation Hsuffix s v st cert Hstate Hin Hslot.
+    intros s Himplementation Hsuffix v st cert Hstate Hin Hslot.
     eapply (mcp_recovery_implementation_before_suffix slot_at v cert).
-    { exact (Himplementation s). }
+    { exact Himplementation. }
     { exact Hsuffix. }
     { exact Hstate. }
     { exact Hin. }
@@ -6847,7 +6848,7 @@ Section McpReactiveLivenessProofs.
       (pre post : list McpEventT)
       (net_before net_after : McpNetworkT)
       (st_before : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
@@ -6932,7 +6933,7 @@ Section McpReactiveLivenessProofs.
          (open_deadline:=open_deadline)
          (watched_slots:=watched_slots)
          (tr:=pre) (net:=net_before)
-         s);
+         (s:=s));
       eauto.
     eapply mcp_reactive_recovery_implementation_prefix.
     { exact Himplementation. }
@@ -9940,7 +9941,7 @@ Section McpReactiveLivenessProofs.
       (pre post : list McpEventT)
       (net_before net_after : McpNetworkT)
       (st_before : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     tr = pre ++ ev_later :: post ->
     @timed_step_star
       McpTimedParamsT (@timed_init_network McpTimedParamsT) net_before pre ->
@@ -10102,7 +10103,7 @@ Section McpReactiveLivenessProofs.
          (tr:=pre) (net:=net_before) (p:=delivered_packet)
          (outputs:=outputs) (new_packets:=new_packets)
          deliver_ev ev_open (vote:=vote)
-         ltac:(eapply mcp_reactive_recovery_implementation_prefix;
+         ltac:(rewrite Hslot; eapply mcp_reactive_recovery_implementation_prefix;
            [exact Himplementation|econstructor; eassumption])
          Hprefix Hreliable_prefix Hhonest_delivered_dst
          (eq_rect _ (fun slot => In slot watched_slots)
@@ -10186,7 +10187,7 @@ Section McpReactiveLivenessProofs.
       (net_before_sender net_after_sender
        net_before_later net_after_later : McpNetworkT)
       (sender_st_before dst_st_before : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -10960,7 +10961,7 @@ Section McpReactiveLivenessProofs.
       (net_before_sender net_after_sender
        net_before_later net_after_later : McpNetworkT)
       (sender_st_before dst_st_before : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -11541,7 +11542,7 @@ Section McpReactiveLivenessProofs.
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT)
       (s : SlotT) (mb : MetaBlockT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -11587,7 +11588,7 @@ Section McpReactiveLivenessProofs.
          (tr:=tr) (net:=net) (p:=p)
          (outputs:=outputs) (new_packets:=new_packets)
          ev_delivery ev_open (BufferedFastBlock s mb)
-         Hexec (Himplementation _) Hhonest_dst Hin_delivery Hdelivery Hbody
+         Hexec Himplementation Hhonest_dst Hin_delivery Hdelivery Hbody
          (conj Hvalid Hslot) Hin_open Hdelivery_before_open
          Hopen_input Hopened)
       as
@@ -11906,7 +11907,7 @@ Section McpReactiveLivenessProofs.
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT)
       (s : SlotT) (mb : MetaBlockT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -12016,7 +12017,7 @@ Section McpReactiveLivenessProofs.
       (pre post : list McpEventT)
       (net_before net_after : McpNetworkT)
       (st_before : McpLocalStateT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     tr = pre ++ ev_later :: post ->
     @timed_step_star
       McpTimedParamsT (@timed_init_network McpTimedParamsT) net_before pre ->
@@ -12248,8 +12249,7 @@ Section McpReactiveLivenessProofs.
       (net_before_sender net_after_sender
        net_before_later net_after_later : McpNetworkT)
       (sender_st_before dst_st_before : McpLocalStateT) :
-    (forall recovery_slot,
-      mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -12434,8 +12434,7 @@ Section McpReactiveLivenessProofs.
       (slot_state_after_vote slot_state_after_fallback :
         @McpSlotState Validator Root Chunk MerkleProof Share Sig)
       (sent_vote sent_fallback : list (Validator * McpMessageT)) :
-    (forall recovery_slot,
-      mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -13197,7 +13196,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (dst : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -13568,7 +13567,7 @@ Section McpReactiveLivenessProofs.
              (GST:=GST) (timer_lag:=timer_lag)
              (open_deadline:=open_deadline)
              (watched_slots:=watched_slots)
-             (tr:=tr) (net:=net) s (dst:=sender)
+             (tr:=tr) (net:=net) (s:=s) (dst:=sender)
              (ev_fallback:=ev_fallback)
              (pre:=pre_fallback) (post:=post_fallback)
              (net_before:=net_before_fallback)
@@ -13832,7 +13831,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (participant : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -15067,8 +15066,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) (mb : MetaBlockT) :
-    (forall recovery_slot,
-      mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -15882,7 +15880,7 @@ Section McpReactiveLivenessProofs.
           {
             intros selected Hselected Hselected_slot.
             eapply (mcp_recovery_implementation_before_suffix slot_at receiver selected);
-              [exact (Himplementation s)| |exact Hcurrent_state|
+              [exact Himplementation| |exact Hcurrent_state|
                exact Hselected|exact Hselected_slot].
             econstructor; [exact Hstep|exact Hsuffix].
           }
@@ -16065,7 +16063,7 @@ Section McpReactiveLivenessProofs.
           {
             intros selected Hselected Hselected_slot.
             eapply (mcp_recovery_implementation_before_suffix slot_at receiver selected);
-              [exact (Himplementation s)| |exact Hcurrent_state|
+              [exact Himplementation| |exact Hcurrent_state|
                exact Hselected|exact Hselected_slot].
             econstructor; [exact Hstep|exact Hsuffix].
           }
@@ -16556,7 +16554,7 @@ Section McpReactiveLivenessProofs.
         intros selected Hselected Hselected_slot.
         eapply (mcp_recovery_implementation_before_suffix
           slot_at (tp_dst p) selected);
-          [exact (Himplementation _)|exact Hsuffix|exact Hstate_after|
+          [exact Himplementation|exact Hsuffix|exact Hstate_after|
            exact Hselected|exact Hselected_slot].
       }
       {
@@ -16636,7 +16634,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -17123,7 +17121,7 @@ Section McpReactiveLivenessProofs.
       (tr : list McpEventT) (net : McpNetworkT)
       (sender receiver : Validator) (ev : McpEventT)
       (target_slot : SlotT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net target_slot ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -17249,7 +17247,7 @@ Section McpReactiveLivenessProofs.
         valid_chunk_message valid_commit_vote valid_fast_commit_certificate retained).
     {
       eapply (mcp_recovery_implementation_before_suffix slot_at receiver retained);
-        [exact (Himplementation target_slot)|exact Hsuffix|exact Hstate_after|
+        [exact Himplementation|exact Hsuffix|exact Hstate_after|
          exact Hretained_in_after|exact Hretained_slot].
     }
     pose proof (mcp_recovery_bundle_supplies_recovery_inputs
@@ -17608,7 +17606,7 @@ Section McpReactiveLivenessProofs.
         {
           intros selected Hselected Hslot.
           eapply (mcp_recovery_implementation_before_suffix slot_at receiver selected);
-            [exact (Himplementation target_slot)| |exact Hstate_open|
+            [exact Himplementation| |exact Hstate_open|
              exact Hselected|exact Hslot].
           econstructor; [exact Hopen_step|exact Hafter_open].
         }
@@ -17663,7 +17661,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -18024,7 +18022,7 @@ Section McpReactiveLivenessProofs.
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver sender : Validator)
       (ev_delivery ev_open : McpEventT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -18130,7 +18128,8 @@ Section McpReactiveLivenessProofs.
            (tr:=tr) (net:=net) (p:=delivered_packet)
            (outputs:=outputs) (new_packets:=new_packets)
            ev_delivery ev_open (BufferedVote vote)
-           Hexec (Himplementation _) Hdelivered_dst_honest
+           Hexec ltac:(cbn; rewrite Hslot; exact Himplementation)
+           Hdelivered_dst_honest
            Hin_delivery Hdelivery_kind Hdelivery_body
            (conj Hmember Hvalid_voter)
            Hin_open Hdelivery_before Hopen_input_vote Hopened_vote)
@@ -18531,7 +18530,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -18687,7 +18686,7 @@ Section McpReactiveLivenessProofs.
       (mcp_reactive_open_honest_vote_delivery_witness
          (GST:=GST) (timer_lag:=timer_lag)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) s (v:=sender) (dst:=receiver)
+         (tr:=tr) (net:=net) (s:=s) (v:=sender) (dst:=receiver)
          ev_open (progress_cutoff:=progress_cutoff)
          Himplementation Hexec Hclock Hreliable Hsender_honest Hreceiver_honest Hwatched
          Hin_open Hopen_input Hopened_output
@@ -18822,7 +18821,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -18905,7 +18904,7 @@ Section McpReactiveLivenessProofs.
          (open_cutoff:=open_cutoff) (progress_cutoff:=cutoff)
          (delivery_cutoff:=cutoff) (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (receiver:=receiver)
-         s Himplementation Hexec Hclock Hreliable Hreceiver_honest Hwatched
+         (s:=s) Himplementation Hexec Hclock Hreliable Hreceiver_honest Hwatched
          Hopened Hopenings_scheduled Hnot_completed Hnot_skipped
          Hvalid_vote Hsend_cutoff Hdelivery_cutoff
          (Nat.le_refl cutoff) Hcutoff_end)
@@ -21153,7 +21152,7 @@ Section McpReactiveLivenessProofs.
       (outputs : list McpOutputT)
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev_delivery ev_open : McpEventT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net (buffered_mcp_message_slot buffered) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -21235,7 +21234,7 @@ Section McpReactiveLivenessProofs.
            (tr:=tr) (net:=net) (p:=delivered_packet)
            (outputs:=outputs) (new_packets:=new_packets)
            ev_delivery ev_open buffered
-           Hexec (Himplementation _) Hdelivered_dst_honest
+           Hexec Himplementation Hdelivered_dst_honest
            Hin_delivery Hdelivery_kind Hdelivery_body Hvalid
            Hin_open Hdelivery_before
            Hopen_input_delivered Hopened_delivered)
@@ -21652,7 +21651,7 @@ Section McpReactiveLivenessProofs.
         @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
       (ev_source ev_open : McpEventT)
       (p : @timed_packet McpTimedParamsT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net (buffered_mcp_message_slot buffered) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -21817,7 +21816,7 @@ Section McpReactiveLivenessProofs.
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (sender receiver : Validator)
       (ev_open : McpEventT) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
@@ -21913,7 +21912,8 @@ Section McpReactiveLivenessProofs.
            watched_slots
            (tr:=tr) (net:=net) (sender:=sender) (receiver:=receiver)
            (BufferedFallbackVote vote) ev_source ev_open p
-           Himplementation Hexec Hreliable Hsender_honest Hreceiver_honest
+           ltac:(cbn; rewrite Hslot; exact Himplementation)
+           Hexec Hreliable Hsender_honest Hreceiver_honest
            ltac:(simpl; rewrite Hslot; exact Hwatched)
            Hin_source Hp_in Hpacket_sender Hpacket_src Hpacket_dst
            ltac:(simpl; exact Hpacket_body)
@@ -21989,7 +21989,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (sender dst : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -22121,7 +22121,7 @@ Section McpReactiveLivenessProofs.
          (GST:=GST) (timer_lag:=timer_lag)
          (open_cutoff:=open_cutoff) (cutoff:=vote_cutoff)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (receiver:=sender) s
+         (tr:=tr) (net:=net) (receiver:=sender) (s:=s)
          Himplementation Hexec Hclock Hreliable Hsender_honest Hwatched
          Hopened_all Hopenings_scheduled
          Hnot_completed_vote Hnot_skipped_vote
@@ -22716,7 +22716,7 @@ Section McpReactiveLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (sender dst : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -22826,7 +22826,7 @@ Section McpReactiveLivenessProofs.
          (GST:=GST) (timer_lag:=timer_lag)
          (open_cutoff:=open_cutoff) (cutoff:=vote_cutoff)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (receiver:=sender) s
+         (tr:=tr) (net:=net) (receiver:=sender) (s:=s)
          Himplementation Hexec Hclock Hreliable Hsender_honest Hwatched
          Hopened_all Hopenings_scheduled
          Hnot_completed_vote Hnot_skipped_vote

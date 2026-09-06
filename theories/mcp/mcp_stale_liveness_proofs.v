@@ -2418,7 +2418,7 @@ Section McpStaleLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (dst : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -2715,7 +2715,7 @@ Section McpStaleLivenessProofs.
       {
         eapply
           (mcp_reactive_open_sender_has_path_source_by_cutoff
-             fast_metablock_merge_usable s dst
+             fast_metablock_merge_usable (s:=s) dst
              (sender:=sender)
              (GST:=GST) (timer_lag:=timer_lag)
              (open_cutoff:=open_cutoff)
@@ -3268,7 +3268,7 @@ Section McpStaleLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (participant : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -3409,7 +3409,7 @@ Section McpStaleLivenessProofs.
            (GST:=GST) (timer_lag:=timer_lag)
            (open_cutoff:=open_cutoff)
            (watched_slots:=watched_slots)
-           (tr:=tr) (net:=net) s (dst:=v));
+           (tr:=tr) (net:=net) (s:=s) (dst:=v));
         eauto.
     }
     subst proposal_cutoff.
@@ -3453,7 +3453,7 @@ Section McpStaleLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) :
-    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
+    mcp_recovery_implementation_for_slot net s ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -3596,7 +3596,7 @@ Section McpStaleLivenessProofs.
            (GST:=GST) (timer_lag:=timer_lag)
            (open_cutoff:=open_cutoff)
            (watched_slots:=watched_slots)
-           (tr:=tr) (net:=net) s (dst:=v));
+           (tr:=tr) (net:=net) (s:=s) (dst:=v));
         eauto.
       eapply Nat.le_trans; eauto.
     }
@@ -3649,7 +3649,7 @@ Section McpStaleLivenessProofs.
          (open_cutoff:=open_cutoff)
          mvba_latency (callback_deadline:=callback_deadline)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) s (participant:=receiver)
+         (tr:=tr) (net:=net) (s:=s) (participant:=receiver)
          Himplementation Hexec Hclock Hreliable Hquorum Hreceiver_honest
          Hwatched Hopened Hopenings_scheduled
          Hnot_completed_proposal Hnot_skipped_proposal
