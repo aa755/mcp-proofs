@@ -47233,7 +47233,7 @@ Section CadenceConcreteSafety.
               (cadence_concrete_signature_safe tr (tn_time net))) mb mb).
     {
       intros v current now s mb cert Hin Hinput.
-      eapply cadence_public_mvba_preserves_signatures; eauto.
+      eapply (cadence_public_mvba_preserves_signatures Henv); eauto.
       eapply event_time_in_initialized_execution_le; eauto.
     }
     assert

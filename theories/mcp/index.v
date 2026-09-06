@@ -312,6 +312,16 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_share_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_share_exposure_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs.
+
+(** The executable decoder instance is the current concrete safety/liveness
+    entry point. [cadence_decoded_safety_holds] and
+    [cadence_decoded_liveness_holds] discharge the older proof adapters'
+    decoder-source and decoder-authenticity obligations using
+    [fallback_decode]. MVBA uses a local callback with a unit token, not a
+    transferable certificate. These theorems use the same timed execution and
+    finalization/log conclusions as the existing composition proof. *)
+Require Import monad.proofs.consensus.mcp.mcp_fallback_decode.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_decoded_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.

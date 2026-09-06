@@ -44,7 +44,27 @@ Section CadenceParametricity.
       (signing_fallback_slot : SlotT)
   | SignCommitEntriesPayload
       (signing_commit_slot : SlotT)
-      (signing_commit_entries : list EntryT).
+      (signing_commit_entries : list EntryT)
+  | SignProposalPlaintextPayload
+      (signing_plaintext_slot : SlotT)
+      (signing_plaintext_proposer : Validator)
+      (signing_plaintext_digest : Root).
+
+  (** The payload digest and Merkle root may have the very same representation.
+      It is the signed-message tag, not a different hash domain, that prevents
+      a decrypted payload signature from being reused as root authorization. *)
+  Lemma plaintext_signature_is_not_root_signature
+      {PrivateKey Sig : Type}
+      (sign : PrivateKey -> McpSigningPayload -> Sig)
+      (signature_payload_binding :
+        forall key payload key' payload',
+          sign key payload = sign key' payload' -> payload = payload')
+      key key' s proposer digest s' root :
+    sign key (SignProposalPlaintextPayload s proposer digest) <>
+    sign key' (SignProposalRootPayload s' root).
+  Proof.
+    intro Hequal. apply signature_payload_binding in Hequal. discriminate.
+  Qed.
 
   Definition CadenceByzantineData (PrivateKey Sig : Type) : Type :=
     McpByzantineData PrivateKey Sig.

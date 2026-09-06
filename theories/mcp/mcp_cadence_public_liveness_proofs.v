@@ -12107,7 +12107,9 @@ Section CadencePublicLiveness.
          Hexec Hsource_event Hfallback_packet Hsender_honest Hfallback_body)
       as [_Hvoter Hvote_valid].
     pose proof Hvote_valid as Hvote_valid_full.
-    assert (Hproposer_signature : exists sig, proposer_signature = Some sig).
+    assert (Hproposer_signature : exists sig, proposer_signature = Some sig /\
+      sig = cadence_validator_sign_proposal_root
+        (entry_proposer entry) (entry_slot entry) root).
     {
       unfold cadence_valid_fallback_vote, concrete_valid_fallback_vote in Hvote_valid.
       apply andb_true_iff in Hvote_valid as [_Hvote Hitems].
@@ -12120,10 +12122,16 @@ Section CadencePublicLiveness.
       unfold fallback_vote_evidence_valid in Hitems.
       rewrite Hroot in Hitems.
       destruct proposer_signature as [sig |].
-      { exists sig. reflexivity. }
+      {
+        repeat rewrite andb_true_iff in Hitems.
+        destruct Hitems as [[[[Hs Hp] Hv] Hsign] Hauth].
+        apply bool_decide_eq_true in Hs, Hp, Hauth.
+        exists sig. split; [reflexivity|].
+        rewrite Hs, Hp. exact Hauth.
+      }
       { rewrite andb_false_r in Hitems. discriminate Hitems. }
     }
-    destruct Hproposer_signature as [proposer_sig ->].
+    destruct Hproposer_signature as [proposer_sig [-> Hproposer_auth]].
     rewrite <- Hfallback_sender in Hpositive.
     destruct
       (cadence_public_initialized_positive_fallback_evidence_sends_chunk
@@ -12139,8 +12147,13 @@ Section CadencePublicLiveness.
     { rewrite Hchunk_sender. exact Hsender_honest. }
     {
       rewrite Hchunk.
-      eapply cadence_public_liveness_reencoded_chunks_verify;
-        [exact Henv | exact Hdst].
+      eapply cadence_public_liveness_reencoded_chunks_verify.
+      { exact Henv. }
+      { exact Hdst. }
+      rewrite Hentry in Hproposer_auth, Hroot.
+      cbn in Hproposer_auth, Hroot.
+      inversion Hroot; subst decoded_root.
+      exact Hproposer_auth.
     }
     {
       rewrite Hentry, Hchunk.
@@ -16139,7 +16152,7 @@ Section CadencePublicLiveness.
     unfold cadence_acs_decision_sets_agree in Hagree.
     split.
     {
-      eapply cadence_public_liveness_acs_decisions_valid;
+      eapply (cadence_public_liveness_acs_decisions_valid Henv);
         eauto.
     }
     split.
@@ -17020,7 +17033,7 @@ Section CadencePublicLiveness.
         exact Hlocal.
       }
       {
-        eapply cadence_public_liveness_mvba_callback_clock;
+        eapply (cadence_public_liveness_mvba_callback_clock Henv);
           eauto.
       }
     }
@@ -31387,7 +31400,7 @@ Section CadencePublicLiveness.
     {
       split.
       {
-        eapply cadence_public_liveness_acs_decisions_valid;
+        eapply (cadence_public_liveness_acs_decisions_valid Henv);
           eauto.
       }
       split.

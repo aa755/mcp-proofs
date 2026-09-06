@@ -1640,7 +1640,7 @@ Section McpCadenceTheoremStatements.
     assumptions about third-party libraries.  Consequently this record is not,
     by itself, a complete premise for a theorem over the current open model.
   *)
-  Record CadenceLivenessPublicEnvironment
+  Record CadenceLivenessPrimitiveEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
        slot_period : nat)
       (watched_slots : list SlotT)
@@ -1727,18 +1727,6 @@ Section McpCadenceTheoremStatements.
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
     (**
-      A successful fallback decode returns the proposal-root signature for the
-      requested proposer, slot, and decoded root.  This is a partial
-      correctness contract for the erasure-code/DA decoder: it constrains only
-      successful results and does not require any root to decode.
-    *)
-    cadence_public_liveness_fallback_decode_authentic :
-      forall me s proposer votes chunks root proposer_signature,
-        fallback_decoded_root me s proposer votes chunks =
-          Some (root, proposer_signature) ->
-        proposer_signature =
-          sign_proposal_root proposer s root;
-    (**
       Re-encoding a decoded proposal for a registered recipient produces a
       chunk accepted by the DA/Merkle verifier.  This is correctness of the
       erasure-code and Merkle-proof primitives; it does not assert that the
@@ -1747,6 +1735,7 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_reencoded_chunks_verify :
       forall s proposer root proposer_signature recipient,
         In recipient validators ->
+        proposer_signature = sign_proposal_root proposer s root ->
         valid_chunk_message
           (mkChunkMessage
              (mkChunkHeader s proposer root proposer_signature)
@@ -1801,6 +1790,24 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_mvba_liveness :
       cadence_mvba_boundary_liveness_contract
         GST mvba_latency tr
+  }.
+
+  (** Internal adapter for proofs parameterized by a decoder implementation.
+      The executable decoder instance discharges the extra field from code
+      and chunk-header verification; it is not a primitive assumption. *)
+  Record CadenceLivenessPublicEnvironment
+      (GST ell conductor_open_lag timer_lag mvba_latency slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT) : Prop := {
+    cadence_liveness_primitive_environment :>
+      CadenceLivenessPrimitiveEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency slot_period
+        watched_slots tr net;
+    cadence_public_liveness_fallback_decode_authentic :
+      forall me s proposer votes chunks root proposer_signature,
+        fallback_decoded_root me s proposer votes chunks =
+          Some (root, proposer_signature) ->
+        proposer_signature = sign_proposal_root proposer s root
   }.
 
   (**
@@ -2170,7 +2177,7 @@ Section McpCadencePublicSafetyStatement.
     Chorus vote/certificate, a Conductor opening, a finalization, or agreement
     of a construction defined by this development.
   *)
-  Record CadenceSafetyEnvironment
+  Record CadenceSafetyPrimitiveEnvironment
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT) : Prop := {
     cadence_public_schedule_config_wf :
@@ -2202,11 +2209,6 @@ Section McpCadencePublicSafetyStatement.
       @CadenceByzantineHandlerRelParametricity
         Validator Payload Root Chunk MerkleProof Share MvbaCert
         byzantine_handlers;
-    (** MVBA certificates only certify externally valid Chorus values. *)
-    cadence_public_mvba_external_validity :
-      forall mb cert,
-        valid_mvba_certificate mb cert = true ->
-        cadence_valid_mvba_input mb = true;
     (**
       Distributed MVBA agreement, restricted to certified decisions delivered
       to honest validators.  This is the paper's agreement interface; it does
@@ -2245,11 +2247,26 @@ Section McpCadencePublicSafetyStatement.
         @MetaBlock_R Validator Root Sig Sig
           (cadence_safe_signature_relation
             (cadence_concrete_signature_safe tr t)) mb mb;
-    (**
-      The DA decoder returns a proposer signature already carried by one of
-      its chunk inputs.  Erasure-code reconstruction may combine chunk data,
-      but it cannot synthesize a new cryptographic signature.
-    *)
+    cadence_safety_recover_proposals_slot :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s;
+    cadence_safety_recover_proposals_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries)
+  }.
+
+  (** Internal implementation adapter.  The concrete decoder and local MVBA
+      callback instance prove the last two fields; public primitive premises
+      are separated above so those implementation facts need not be assumed. *)
+  Record CadenceSafetyEnvironment
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) : Prop := {
+    cadence_safety_primitive_environment :>
+      CadenceSafetyPrimitiveEnvironment tr net;
+    cadence_public_mvba_external_validity :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        cadence_valid_mvba_input mb = true;
     cadence_public_fallback_decode_source :
       forall me s proposer votes chunks root proposer_sig,
         fallback_decoded_root me s proposer votes chunks =
@@ -2260,13 +2277,7 @@ Section McpCadencePublicSafetyStatement.
           chunk_header_slot (chunk_message_header chunk) = s /\
           chunk_header_proposer (chunk_message_header chunk) = proposer /\
           chunk_header_root (chunk_message_header chunk) = root /\
-          chunk_header_signature (chunk_message_header chunk) = proposer_sig;
-    cadence_safety_recover_proposals_slot :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
-    cadence_safety_recover_proposals_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries)
+          chunk_header_signature (chunk_message_header chunk) = proposer_sig
   }.
 
   Definition cadence_public_safety_target : Prop :=

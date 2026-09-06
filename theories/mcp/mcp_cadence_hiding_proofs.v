@@ -279,7 +279,7 @@ Section CadenceHiding.
     { exact (cadence_public_byzantine_handler_parametricity Henv). }
     { exact Hexec. }
     intros v ev now s mb cert Hev Hinput.
-    eapply cadence_public_mvba_preserves_signatures; eauto.
+    eapply (cadence_public_mvba_preserves_signatures Henv); eauto.
     eapply event_time_in_initialized_execution_le; eauto.
   Qed.
 
@@ -309,7 +309,7 @@ Section CadenceHiding.
           (cadence_concrete_signature_safe tr (tn_time net))) mb mb.
   Proof.
     intros Hexec Henv v ev now s mb cert Hev Hinput.
-    eapply cadence_public_mvba_preserves_signatures; eauto.
+    eapply (cadence_public_mvba_preserves_signatures Henv); eauto.
     eapply event_time_in_initialized_execution_le; eauto.
   Qed.
 
