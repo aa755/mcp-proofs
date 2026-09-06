@@ -1728,14 +1728,6 @@ Section McpCadenceTheoremStatements.
       clock_epsilon <= ell + network_delta;
     cadence_public_liveness_fast_clock_votes_after_open :
       conductor_open_lag + clock_epsilon <= network_delta;
-    cadence_public_liveness_da_recovery_available :
-      forall s entries chunks shares vector,
-        recover_proposals s entries chunks shares = Some vector ->
-        pv_slot vector = s;
-    cadence_public_liveness_da_recovery_wf :
-      forall s entries chunks shares vector,
-        recover_proposals s entries chunks shares = Some vector ->
-        proposal_vector_wf vector;
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
     (**
@@ -1796,6 +1788,17 @@ Section McpCadenceTheoremStatements.
       CadenceLivenessPrimitiveEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency slot_period
         watched_slots tr net;
+    (** Successful local recovery preserves the requested slot. This is proved
+        for the executable recovery function, not assumed of the environment. *)
+    cadence_public_liveness_da_recovery_available :
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
+    (** Recovered vectors pass the slot/proposer checks performed by recovery. *)
+    cadence_public_liveness_da_recovery_wf :
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
     cadence_public_liveness_fallback_decode_authentic :
       forall me s proposer votes chunks root proposer_signature,
         fallback_decoded_root me s proposer votes chunks =

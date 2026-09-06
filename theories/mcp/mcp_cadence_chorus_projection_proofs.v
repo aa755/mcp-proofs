@@ -18792,6 +18792,8 @@ Section McpCadenceChorusProjectionProofs.
     mls_open_slots chorus' = mls_open_slots chorus.
   Proof.
     intros Hfinalize.
+    expose_finalization_recovery Hfinalize ltac:(
+      inversion Hfinalize; subst; reflexivity).
     unfold finalize_retained_certificate,
       emit_finalization_outputs in Hfinalize.
     inversion Hfinalize; subst; clear Hfinalize.
