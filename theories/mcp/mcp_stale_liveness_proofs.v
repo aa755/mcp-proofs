@@ -79,7 +79,9 @@ Section McpStaleLivenessProofs.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option (@ProposalVector Validator Payload).
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -129,7 +131,7 @@ Section McpStaleLivenessProofs.
       phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -260,7 +262,7 @@ Section McpStaleLivenessProofs.
         FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-        decrypt_share recover_proposals fallback_decoded_root
+        decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
         sign_entry sign_fallback_entry sign_fallback_slot
         sign_commit_entries valid_chunk_message valid_vote_message
         valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -764,7 +766,7 @@ Section McpStaleLivenessProofs.
     honest_net_handler
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries valid_chunk_message valid_vote_message
       valid_fast_metablock valid_commit_vote
@@ -932,7 +934,7 @@ Section McpStaleLivenessProofs.
     honest_net_handler
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries valid_chunk_message valid_vote_message
       valid_fast_metablock valid_commit_vote
@@ -1574,7 +1576,7 @@ Section McpStaleLivenessProofs.
           FastCommitCert MvbaCert _ _ _ _ _ _
           validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
-          decrypt_share recover_proposals fallback_decoded_root
+          decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
           sign_entry sign_fallback_entry sign_fallback_slot
           sign_commit_entries valid_chunk_message valid_vote_message
           valid_fast_metablock valid_commit_vote
@@ -2416,6 +2418,7 @@ Section McpStaleLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (dst : Validator) :
+    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -2467,6 +2470,7 @@ Section McpStaleLivenessProofs.
       (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s)
       dst s.
   Proof using All.
+    intros Himplementation.
     intros Hexec Hclock Hreliable Hhonest_quorum Hhonest_dst Hwatched
       Hopened_all Hopenings_scheduled Hnot_completed Hnot_skipped
       Hvalid_vote Htrace Htrace_end.
@@ -3264,6 +3268,7 @@ Section McpStaleLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (participant : Validator) :
+    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -3331,6 +3336,7 @@ Section McpStaleLivenessProofs.
            GST)
         callback_deadline s mb.
   Proof using All.
+    intros Himplementation.
     intros Hexec Hclock Hreliable Hhonest_quorum
       Hhonest_participant Hwatched Hopened_all Hopenings_scheduled
       Hnot_completed Hnot_skipped Hvalid_vote Htrace Htrace_end
@@ -3447,6 +3453,7 @@ Section McpStaleLivenessProofs.
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (receiver : Validator) :
+    (forall recovery_slot, mcp_recovery_implementation_for_slot net recovery_slot) ->
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -3540,6 +3547,7 @@ Section McpStaleLivenessProofs.
     mcp_slot_completed_by_time
       tr delivery_cutoff receiver (slot_number s).
   Proof using All.
+    intros Himplementation.
     intros Hexec Hclock Hreliable Hchunk_causality Hquorum Hreceiver_honest
       Hreceiver_in Hwatched Hopened Hopenings_scheduled
       Hnot_completed Hnot_skipped Hreceiver_not_skipped
@@ -3642,7 +3650,7 @@ Section McpStaleLivenessProofs.
          mvba_latency (callback_deadline:=callback_deadline)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) s (participant:=receiver)
-         Hexec Hclock Hreliable Hquorum Hreceiver_honest
+         Himplementation Hexec Hclock Hreliable Hquorum Hreceiver_honest
          Hwatched Hopened Hopenings_scheduled
          Hnot_completed_proposal Hnot_skipped_proposal
          Hvalid_vote Htrace
@@ -3694,7 +3702,7 @@ Section McpStaleLivenessProofs.
          watched_slots
          (tr:=tr) (net:=net) (s:=s)
          (receiver:=receiver) (mb:=mb)
-         Hexec Hreliable Hwatched Hchunk_causality
+         Himplementation Hexec Hreliable Hwatched Hchunk_causality
          (Hrecovery mb Hcommon Hparticipating Hproposed)
          Hreceiver_honest Hreceiver_in
          Hquorum
