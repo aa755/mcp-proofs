@@ -321,6 +321,10 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs.
     transferable certificate. These theorems use the same timed execution and
     finalization/log conclusions as the existing composition proof. *)
 Require Import monad.proofs.consensus.mcp.mcp_fallback_decode.
+(** [try_recover] reconstructs proposals from actual local chunks and indexed
+    shares. Its readiness and output-validation lemmas are proved directly
+    from the recovery code, independently of consensus progress. *)
+Require Import monad.proofs.consensus.mcp.mcp_recovery.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_decoded_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.

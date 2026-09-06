@@ -2656,7 +2656,8 @@ Section McpProtocol.
     if bool_decide
          (metablock_slot mb = s /\ valid_fast_metablock mb = true) &&
        fast_commit_share_quorum_reached
-         s entries (mss_commit_votes slot_state)
+         s entries (mss_commit_votes slot_state) &&
+       entries_chunk_quorums_reached entries (mss_chunks slot_state)
     then [MOutputSpeculative (recover_proposals s entries)]
     else [].
 
