@@ -719,4 +719,142 @@ Section LocalRecovery.
     rewrite Hdecrypt, Hparse, bool_decide_true, Hsignature in Hresult; [|auto].
     simpl in Hresult. inversion Hresult; subst result. exact Hin.
   Qed.
+  (** Filtering supplied shares preserves every registered owner for whom a
+      verified share is present. Duplicate copies do not affect this fact. *)
+  Lemma recovery_shares_has_owner s shares v share :
+    In v validators -> In (v, share) shares -> valid_share s v share = true ->
+    In v (map fst (recovery_shares s shares)).
+  Proof.
+    intros Hregistered Hin Hvalid. unfold recovery_shares.
+    destruct (find (fun item => bool_decide (fst item = v) &&
+      valid_share s v (snd item)) shares) as [selected|] eqn:Hfind.
+    { pose proof Hfind as Hselected. apply find_some in Hselected.
+      destruct Hselected as [_ Hselected].
+      apply Bool.andb_true_iff in Hselected as [Howner _].
+      apply bool_decide_eq_true in Howner.
+      apply in_map_iff. exists selected. split; [exact Howner|].
+      apply in_flat_map. exists v. split; [exact Hregistered|].
+      rewrite Hfind. left. reflexivity. }
+    pose proof (find_none _ _ Hfind (v, share) Hin) as Hmissing.
+    simpl in Hmissing. rewrite bool_decide_true, Hvalid in Hmissing;
+      [discriminate|reflexivity].
+  Qed.
+
+  Lemma recovery_shares_preserves_quorum s shares :
+    List.NoDup (map fst shares) ->
+    (forall v share, In (v, share) shares ->
+      In v validators /\ valid_share s v share = true) ->
+    length shares <= length (recovery_shares s shares).
+  Proof.
+    intros Hdistinct Hvalid.
+    rewrite <- (map_length (@fst Validator Share) shares),
+      <- (map_length (@fst Validator Share) (recovery_shares s shares)).
+    apply NoDup_incl_length; [exact Hdistinct|].
+    intros v Hin. apply in_map_iff in Hin.
+    destruct Hin as [[owner share] [Howner Hin]]. simpl in Howner. subst owner.
+    destruct (Hvalid v share Hin) as [Hregistered Hshare].
+    eapply recovery_shares_has_owner; eauto.
+  Qed.
+
+  Lemma recovery_symbols_has_owner s proposer root chunks v chunk :
+    In v validators -> In chunk chunks ->
+    chunk_message_recipient chunk = v ->
+    chunk_header_slot (chunk_message_header chunk) = s ->
+    chunk_header_proposer (chunk_message_header chunk) = proposer ->
+    chunk_header_root (chunk_message_header chunk) = root ->
+    valid_chunk chunk = true ->
+    In v (map fst (recovery_symbols s proposer root chunks)).
+  Proof.
+    intros Hregistered Hin Hrecipient Hslot Hproposer Hroot Hvalid.
+    unfold recovery_symbols.
+    destruct (find (fun candidate =>
+      bool_decide (chunk_message_recipient candidate = v /\
+        chunk_header_slot (chunk_message_header candidate) = s /\
+        chunk_header_proposer (chunk_message_header candidate) = proposer /\
+        chunk_header_root (chunk_message_header candidate) = root) &&
+      valid_chunk candidate) chunks) as [selected|] eqn:Hfind.
+    { apply in_map_iff. exists (v, chunk_message_chunk selected).
+      split; [reflexivity|]. apply in_flat_map.
+      exists v. split; [exact Hregistered|]. rewrite Hfind. left. reflexivity. }
+    pose proof (find_none _ _ Hfind chunk Hin) as Hmissing.
+    cbn beta in Hmissing.
+    rewrite bool_decide_true, Hvalid in Hmissing; [discriminate|auto].
+  Qed.
+
+  (** The handler's chunk-quorum test counts registered indices in its
+      validated cache. Recovery selects one verified symbol at each such
+      index, so the two counts agree on having enough data. *)
+  Lemma recovery_symbols_protocol_quorum s entry root chunks :
+    List.NoDup validators -> forallb valid_chunk chunks = true ->
+    entry_slot entry = s -> entry_root entry = Some root ->
+    entry_chunk_quorum_reached validators entry chunks = true ->
+    mcp_fallback_qc_size validators <=
+      length (recovery_symbols s (entry_proposer entry) root chunks).
+  Proof.
+    intros Hvalidators Hvalid Hslot Hroot Hquorum.
+    unfold entry_chunk_quorum_reached in Hquorum. rewrite Hroot in Hquorum.
+    apply bool_decide_eq_true in Hquorum.
+    eapply PeanoNat.Nat.le_trans; [exact Hquorum|].
+    rewrite <- (map_length (@fst Validator Chunk)
+      (recovery_symbols s (entry_proposer entry) root chunks)).
+    apply NoDup_incl_length.
+    { apply NoDup_filter. exact Hvalidators. }
+    intros v Hin. apply filter_In in Hin as [Hregistered Hexists].
+    apply existsb_exists in Hexists as [chunk [Hin Hmatches]].
+    unfold chunk_matches_entry_for_recipient in Hmatches.
+    rewrite Hroot in Hmatches. apply bool_decide_eq_true in Hmatches.
+    destruct Hmatches as [Hrecipient [Hchunk_slot [Hproposer Hchunk_root]]].
+    eapply recovery_symbols_has_owner; eauto.
+    { congruence. }
+    { eapply forallb_forall in Hvalid; eauto. }
+  Qed.
+
+  Lemma recovery_entries_protocol_ready s entries chunks :
+    List.NoDup validators -> forallb valid_chunk chunks = true ->
+    map entry_proposer entries = slot_proposers s ->
+    Forall (fun entry => entry_slot entry = s) entries ->
+    entries_chunk_quorums_reached validators entries chunks = true ->
+    recovery_entries_ready s entries chunks.
+  Proof.
+    intros Hvalidators Hvalid Hcover Hslots Hquorums proposer Hproposer.
+    rewrite <- Hcover in Hproposer. apply in_map_iff in Hproposer.
+    destruct Hproposer as [witness [Hidentity Hin]].
+    destruct (find (fun entry => bool_decide (entry_proposer entry = proposer))
+      entries) as [entry|] eqn:Hfind.
+    { pose proof Hfind as Hselected. apply find_some in Hselected.
+      destruct Hselected as [Hentry Howner]. apply bool_decide_eq_true in Howner.
+      exists entry. split; [reflexivity|].
+      apply Forall_forall with (x:=entry) in Hslots; [|exact Hentry].
+      split; [exact Hslots|]. intros root Hroot. rewrite <- Howner.
+      eapply recovery_symbols_protocol_quorum; eauto.
+      unfold entries_chunk_quorums_reached in Hquorums.
+      eapply forallb_forall in Hquorums; eauto. }
+    pose proof (find_none _ _ Hfind witness Hin) as Hmissing.
+    cbn beta in Hmissing.
+    rewrite bool_decide_true in Hmissing; [discriminate|exact Hidentity].
+  Qed.
+
+  (** Completeness at the handler boundary. Its premises describe actual
+      supplied bytes and the certified entry list, not a promised future
+      recovery event. The protocol proofs must supply these facts from their
+      cache, certificate, and honest-vote invariants. *)
+  Theorem try_recover_protocol_inputs_complete s entries chunks shares :
+    List.NoDup validators -> List.NoDup (slot_proposers s) ->
+    forallb valid_chunk chunks = true ->
+    map entry_proposer entries = slot_proposers s ->
+    Forall (fun entry => entry_slot entry = s) entries ->
+    entries_chunk_quorums_reached validators entries chunks = true ->
+    List.NoDup (map fst shares) ->
+    (forall v share, In (v, share) shares ->
+      In v validators /\ valid_share s v share = true) ->
+    mcp_quorum_size validators <= length shares ->
+    exists vector, try_recover s entries chunks shares = Some vector.
+  Proof.
+    intros Hvalidators Hproposers Hchunks Hcover Hslots Hquorums
+      Hdistinct Hshares Hcount.
+    apply try_recover_complete; [exact Hvalidators|exact Hproposers| |].
+    { eapply PeanoNat.Nat.le_trans; [exact Hcount|].
+      apply recovery_shares_preserves_quorum; assumption. }
+    apply recovery_entries_protocol_ready; assumption.
+  Qed.
 End LocalRecovery.
