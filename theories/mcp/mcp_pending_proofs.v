@@ -57,6 +57,7 @@ Section McpPendingProofs.
   Let McpTimerT : Type := @McpTimer Validator.
 
   Variable validators : list Validator.
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable network_delta : nat.
   Variable proposal_root : ProposalT -> Root.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
@@ -877,8 +878,7 @@ Section McpPendingProofs.
 
   Lemma emit_commit_outputs_preserves_pending_keys_nodup
       (recover_proposals :
-         SlotT -> list (@Entry Validator Root) ->
-         ProposalVector Validator Payload)
+         SlotT -> list (@Entry Validator Root) -> ProposalVector Validator Payload)
       (s : SlotT) (mb : @MetaBlock Validator Root Sig)
       (st st' : McpLocalStateT) (outs : list (@McpOutput Validator Payload Root Sig)) :
     @emit_commit_outputs
@@ -895,26 +895,31 @@ Section McpPendingProofs.
 
   Lemma finalize_retained_certificate_preserves_pending_keys_nodup
       (recover_proposals :
-         SlotT -> list EntryT -> ProposalVector Validator Payload)
+         SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT) (outs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
     @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-      _ validators recover_proposals cert st = (outs, st', sent) ->
+      _ validators recover_proposals fast_certificate_shares cert st = (outs, st', sent) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
     pending_proposals_keys_nodup (mls_pending_proposals st').
   Proof.
     unfold finalize_retained_certificate, emit_finalization_outputs.
-    intros Hhandler Hnodup.
-    inversion Hhandler; subst; clear Hhandler.
-    exact Hnodup.
+    destruct (recover_proposals (retained_finalization_slot cert)
+      (retained_finalization_entries cert)
+      (mss_chunks (get_slot_state (retained_finalization_slot cert) st))
+      (retained_finalization_shares fast_certificate_shares cert));
+      intros Hhandler Hnodup;
+      inversion Hhandler; subst; exact Hnodup.
   Qed.
 
   Lemma process_retained_finalization_certificate_preserves_pending_keys_nodup
       (recover_proposals :
-         SlotT -> list EntryT -> ProposalVector Validator Payload)
+         SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
       (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
@@ -926,7 +931,7 @@ Section McpPendingProofs.
       (sent : list (Validator * McpMessageT)) :
     @process_retained_finalization_certificate
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-      _ _ _ validators recover_proposals sign_fallback_entry
+      _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       cert st = (outs, st', sent) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
@@ -943,7 +948,8 @@ Section McpPendingProofs.
 
   Lemma retry_retained_finalization_preserves_pending_keys_nodup
       (recover_proposals :
-         SlotT -> list EntryT -> ProposalVector Validator Payload)
+         SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
       (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
@@ -953,7 +959,7 @@ Section McpPendingProofs.
       (sent : list (Validator * McpMessageT)) :
     @retry_retained_finalization
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-      _ _ _ validators recover_proposals sign_fallback_entry
+      _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       s st = (outs, st', sent) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
@@ -982,7 +988,8 @@ Section McpPendingProofs.
   Lemma continue_after_chunk_progress_preserves_pending_keys_nodup
       (decrypt_share : Validator -> SlotT -> Share)
       (recover_proposals :
-         SlotT -> list EntryT -> ProposalVector Validator Payload)
+         SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
       (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
@@ -994,7 +1001,7 @@ Section McpPendingProofs.
       (sent sent' : list (Validator * McpMessageT)) :
     @continue_after_chunk_progress
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-      _ _ _ validators decrypt_share recover_proposals sign_fallback_entry
+      _ _ _ validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       me s (outputs, st, sent) = (outputs', st', sent') ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
@@ -1008,7 +1015,7 @@ Section McpPendingProofs.
       as [slot_state fallback_sent].
     destruct
       (retry_retained_finalization
-         validators recover_proposals sign_fallback_entry sign_commit_entries
+         validators recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
          valid_commit_vote valid_fast_commit_certificate s
          (put_slot_state s slot_state st))
       as [[recovery_outputs recovery_st] recovery_sent] eqn:Hretry.
@@ -1022,8 +1029,8 @@ Section McpPendingProofs.
   Lemma honest_input_handler_preserves_pending_keys_nodup
       (decrypt_share : Validator -> SlotT -> Share)
       (recover_proposals :
-         SlotT -> list (@Entry Validator Root) ->
-         ProposalVector Validator Payload)
+         SlotT -> list (@Entry Validator Root) -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
       (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
@@ -1040,7 +1047,7 @@ Section McpPendingProofs.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals
+      validators decrypt_share recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries
       valid_commit_vote
       valid_fast_commit_certificate
@@ -1096,15 +1103,18 @@ Section McpPendingProofs.
               (retained_finalization_recovery_ready
                  validators sign_fallback_entry sign_commit_entries
                  valid_commit_vote valid_fast_commit_certificate retained
-                 (open_slot_and_skip_lower s st));
-              inversion Hhandler; subst; clear Hhandler.
+                 (open_slot_and_skip_lower s st)).
             {
-              apply update_slot_state_preserves_pending_keys_nodup.
-              simpl.
-              apply add_open_slot_preserves_pending_keys_nodup.
+              destruct (finalize_retained_certificate validators recover_proposals fast_certificate_shares retained (open_slot_and_skip_lower s st))
+                as [[recovery_outputs recovery_st] recovery_sent] eqn:Hrecovery.
+              inversion Hhandler; subst; clear Hhandler.
+              eapply finalize_retained_certificate_preserves_pending_keys_nodup.
+              { exact Hrecovery. }
+              apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
               exact Hnodup.
             }
             {
+              inversion Hhandler; subst; clear Hhandler.
               apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
               exact Hnodup.
             }
@@ -1381,7 +1391,8 @@ Section McpPendingProofs.
       (fallback_reencoded_merkle_proof :
          SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
-      (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (recover_proposals : SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (fallback_decoded_root :
          Validator -> SlotT -> Validator ->
          list VoteMessageT -> list ChunkMessageT -> option (Root * Sig))
@@ -1411,7 +1422,7 @@ Section McpPendingProofs.
       FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries valid_chunk_message valid_vote_message
       valid_fast_metablock valid_commit_vote
@@ -1680,7 +1691,7 @@ Section McpPendingProofs.
               (@process_retained_finalization_certificate
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCert MvbaCert _ _ _ validators
-                 recover_proposals sign_fallback_entry sign_commit_entries
+                 recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
                  valid_commit_vote valid_fast_commit_certificate retained st0)
               as [[outputs state'] sent'] eqn:Hprocess.
             intros Hhandler Hnodup.
@@ -1819,7 +1830,7 @@ Section McpPendingProofs.
               (@process_retained_finalization_certificate
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCert MvbaCert _ _ _ validators
-                 recover_proposals sign_fallback_entry sign_commit_entries
+                 recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
                  valid_commit_vote valid_fast_commit_certificate retained st0)
               as [[outputs state'] sent'] eqn:Hprocess.
             intros Hhandler Hnodup.
@@ -1920,8 +1931,8 @@ Section McpPendingProofs.
       {ByzantineData : Type}
       (decrypt_share : Validator -> SlotT -> Share)
       (recover_proposals :
-         SlotT -> list (@Entry Validator Root) ->
-         ProposalVector Validator Payload)
+         SlotT -> list (@Entry Validator Root) -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
       (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
@@ -1941,7 +1952,7 @@ Section McpPendingProofs.
              ByzantineData)
       (sent : list (Validator * McpMessageT)) :
     mcp_input_handler
-      validators decrypt_share recover_proposals
+      validators decrypt_share recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries
       valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
@@ -1957,7 +1968,7 @@ Section McpPendingProofs.
       (@honest_input_handler
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _ _ _
-         validators decrypt_share recover_proposals
+         validators decrypt_share recover_proposals fast_certificate_shares
          sign_fallback_entry sign_commit_entries
          valid_commit_vote
          valid_fast_commit_certificate valid_mvba_input
@@ -2035,7 +2046,8 @@ Section McpPendingProofs.
       (fallback_reencoded_merkle_proof :
          SlotT -> Validator -> Root -> Validator -> list ChunkMessageT -> MerkleProof)
       (decrypt_share : Validator -> SlotT -> Share)
-      (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (recover_proposals : SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload))
       (fallback_decoded_root :
          Validator -> SlotT -> Validator ->
          list VoteMessageT -> list ChunkMessageT -> option (Root * Sig))
@@ -2071,7 +2083,7 @@ Section McpPendingProofs.
     mcp_net_handler
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries valid_chunk_message valid_vote_message
       valid_fast_metablock valid_commit_vote
@@ -2092,7 +2104,7 @@ Section McpPendingProofs.
          FastCommitCert MvbaCert _ _ _ _ _ _
          validators phase_gap
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share recover_proposals fallback_decoded_root
+         decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
          sign_entry sign_fallback_entry sign_fallback_slot
          sign_commit_entries valid_chunk_message valid_vote_message
          valid_fast_metablock valid_commit_vote
@@ -2212,7 +2224,8 @@ Section McpPendingProofs.
       SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
     Variable decrypt_share : Validator -> SlotT -> Share.
     Variable recover_proposals :
-      SlotT -> list EntryT -> ProposalVector Validator Payload.
+      SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+         option (ProposalVector Validator Payload).
     Variable fallback_decoded_root :
       Validator -> SlotT -> Validator ->
       list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -2260,7 +2273,7 @@ Section McpPendingProofs.
         phase_gap clock_epsilon
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-        decrypt_share recover_proposals fallback_decoded_root
+        decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
         sign_commit_entries
         valid_chunk_message valid_vote_message valid_fast_metablock

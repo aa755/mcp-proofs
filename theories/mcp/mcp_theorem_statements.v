@@ -162,7 +162,10 @@ Section McpTheoremStatements.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list (@Entry Validator Root) -> ProposalVectorT.
+    SlotT -> list (@Entry Validator Root) ->
+    list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
+    list (Validator * Share) -> option ProposalVectorT.
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
@@ -290,7 +293,7 @@ Section McpTheoremStatements.
       phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -843,16 +846,18 @@ Section McpTheoremStatements.
       validator to log a vector for some other slot.
     *)
     mcp_recover_proposals_slot :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     (**
       DA recovery must return a well-formed paper proposal vector: one
       extensional entry for each proposer of the slot, and no malformed
       proposal under a proposer's identity.
     *)
     mcp_recover_proposals_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries)
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector
   }.
 
   (**
@@ -2065,13 +2070,14 @@ Section McpTheoremStatements.
                conductor_open_lag mvba_latency s)
             v slot_no;
     (**
-      DA recovery terminates consistently once a valid commitment fixes an
-      entry list.  This is a black-box module assumption from the paper's DA
-      section, not a network-progress assumption.
+      Internal recovery adapter: a successful local computation returns the
+      requested slot. This says nothing about when recovery succeeds; concrete
+      instantiations prove it from the recovery implementation.
     *)
     mcp_liveness_da_recovery_available :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     (**
       DA recovery returns a well-formed paper proposal vector, not just an
       arbitrary Coq record with the right slot field.  Without this, liveness
@@ -2079,8 +2085,9 @@ Section McpTheoremStatements.
       correspond to the slot's proposer set.
     *)
     mcp_liveness_da_recovery_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries);
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
     (**
       Black-box MVBA termination and agreement for one slot instance.  If at
       least one honest validator is participating at cutoff [t], and every
