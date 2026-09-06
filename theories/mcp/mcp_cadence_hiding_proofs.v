@@ -25,6 +25,7 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -86,7 +87,10 @@ Section CadenceHiding.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option (@ProposalVector Validator Payload).
+  Let fast_certificate_shares (cert : FastCommitCertT) :=
+    map (fun vote => (commit_vote_voter vote, commit_vote_share vote)) cert.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -228,7 +232,7 @@ Section CadenceHiding.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       cadence_validator_sign_proposal_root cadence_validator_sign_entry
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
@@ -575,7 +579,7 @@ Section CadenceHiding.
 
     The same prefix meta-block fixes the whole finalization output, including
     the recovered proposals, in every continuation. This uses the existing
-    deterministic [recover_proposals] primitive and its slot-correctness law;
+    recovery implementation's agreement and slot-correctness laws;
     it assumes neither that a future finalization occurs nor that a future
     finalization has any particular value. Continuations still satisfy the
     stated cryptographic and MVBA safety contracts.
@@ -595,7 +599,7 @@ Section CadenceHiding.
       (forall v : Validator, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3) ->
     cadence_share_reconstruction_threshold pre s releases ->
-    exists mb : MetaBlockT,
+    exists (mb : MetaBlockT) (fixed : @ProposalVector Validator Payload),
       metablock_slot mb = s /\
       cadence_fixing_metablock_observed pre s mb /\
       forall (suffix : list CadenceConcreteEventT)
@@ -608,27 +612,50 @@ Section CadenceHiding.
           In ev (pre ++ suffix) ->
           cadence_chorus_event_outputs v (MOutputFinalized pv) ev ->
           pv_slot pv = s ->
-          pv = recover_proposals s (metablock_entries mb).
+          pv = fixed /\
+          cadence_recovered recover_proposals s (metablock_entries mb) pv.
   Proof.
     intros Hpre Hbound Hthreshold.
     destruct (cadence_threshold_prefix_fixes_entries Hpre Hbound Hthreshold)
       as [mb [Hslot [Hobserved Hfixed]]].
-    exists mb. split; [exact Hslot |].
-    split; [exact Hobserved |].
-    intros suffix net Hexec Henv v ev pv Hhonest Hev Houtput Hpvslot.
-    pose proof (cadence_hiding_trace_authentication Hexec Henv) as Htrace.
-    destruct (cadence_initialized_finalization_authentication_source
-      ev v pv Hexec Htrace Hhonest Hev Houtput)
-      as [slot [entries [authentication [Hpv Hquorum]]]].
-    assert (Hslots : slot = s).
-    {
-      rewrite Hpv in Hpvslot.
-      rewrite (cadence_safety_recover_proposals_slot Henv) in Hpvslot.
-      exact Hpvslot.
-    }
-    subst slot.
-    rewrite (Hfixed suffix net Hexec Henv entries authentication Hquorum) in Hpv.
-    exact Hpv.
+    assert (Hrecovered :
+      forall suffix net,
+        initialized_timed_execution (pre ++ suffix) net ->
+        CadenceSafetyEnvironment registered_signer (pre ++ suffix) net ->
+        forall v ev pv,
+          node_is_honest v = true ->
+          In ev (pre ++ suffix) ->
+          cadence_chorus_event_outputs v (MOutputFinalized pv) ev ->
+          pv_slot pv = s ->
+          cadence_recovered recover_proposals s (metablock_entries mb) pv).
+    { intros suffix net Hexec Henv v ev pv Hhonest Hev Houtput Hpvslot.
+      pose proof (cadence_hiding_trace_authentication Hexec Henv) as Htrace.
+      destruct (cadence_initialized_finalization_authentication_source
+        ev v pv Hexec Htrace Hhonest Hev Houtput)
+        as [slot [entries [authentication [Hpv Hquorum]]]].
+      assert (Hslots : slot = s).
+      { destruct Hpv as [chunks [shares Hresult]].
+        pose proof (cadence_safety_recover_proposals_slot Henv
+          slot entries chunks shares Hresult). congruence. }
+      subst slot.
+      rewrite (Hfixed suffix net Hexec Henv entries authentication Hquorum) in Hpv.
+      exact Hpv. }
+    destruct (classic (exists fixed,
+      cadence_recovered recover_proposals s (metablock_entries mb) fixed))
+      as [[fixed Hfixed_recovery]|Hnever].
+    { exists mb, fixed. split; [exact Hslot|]. split; [exact Hobserved|].
+      intros suffix net Hexec Henv v ev pv Hhonest Hev Houtput Hpvslot.
+      pose proof (Hrecovered suffix net Hexec Henv v ev pv
+        Hhonest Hev Houtput Hpvslot) as Hpv.
+      split; [|exact Hpv].
+      destruct Hpv as [chunks [shares Hresult]].
+      destruct Hfixed_recovery as [chunks' [shares' Hresult']].
+      eapply (cadence_safety_recover_proposals_agree Henv); eassumption. }
+    { exists mb, {| pv_slot := s; pv_entries := [] |}.
+      split; [exact Hslot|]. split; [exact Hobserved|].
+      intros suffix net Hexec Henv v ev pv Hhonest Hev Houtput Hpvslot.
+      exfalso. apply Hnever. exists pv.
+      eapply Hrecovered; eassumption. }
   Qed.
 
 End CadenceHiding.

@@ -99,7 +99,10 @@ Section CadenceShareExposure.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option (@ProposalVector Validator Payload).
+  Let fast_certificate_shares (cert : FastCommitCertT) :=
+    map (fun vote => (commit_vote_voter vote, commit_vote_share vote)) cert.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -253,7 +256,7 @@ Section CadenceShareExposure.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       cadence_validator_sign_proposal_root cadence_validator_sign_entry
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
@@ -412,7 +415,7 @@ Section CadenceShareExposure.
         CadenceTimedProtocolParams].
       destruct st as [local|local]; cbn [cadence_net_handler node_share_support].
       {
-        destruct (cadence_honest_net_handler _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+        destruct (cadence_honest_net_handler _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
           as [[out1 local1] sent1] eqn:Hrun.
         intros Heq [Hhonest Hlocal] Hmsg Hdirect.
         inversion Heq; subst; clear Heq.
@@ -449,7 +452,7 @@ Section CadenceShareExposure.
         CadenceTimedParams CadenceTimedProtocolParams].
       destruct st as [local|local]; cbn [cadence_input_handler node_share_support].
       {
-        destruct (cadence_honest_input_handler _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+        destruct (cadence_honest_input_handler _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
           as [[out1 local1] sent1] eqn:Hrun.
         intros Heq [Hhonest Hlocal] Hdirect.
         inversion Heq; subst; clear Heq.
@@ -523,7 +526,7 @@ Section CadenceShareExposure.
         CadenceTimedParams CadenceTimedProtocolParams].
       destruct st as [local|local]; cbn [cadence_timer_handler node_share_support].
       {
-        destruct (cadence_honest_timer_handler _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+        destruct (cadence_honest_timer_handler _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
           as [[[out1 local1] sent1] commands1] eqn:Hrun.
         intros Heq [Hhonest Hlocal] _. inversion Heq; subst; clear Heq.
         assert (Hsupport : Forall known (local_state_shares (cls_chorus local1)) /\
@@ -775,7 +778,7 @@ Section CadenceShareExposure.
       (forall v : Validator, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3) ->
     cadence_observer_threshold pre net0 s ->
-    exists mb : MetaBlockT,
+    exists (mb : MetaBlockT) (fixed : @ProposalVector Validator Payload),
       metablock_slot mb = s /\
       cadence_fixing_metablock_observed
         validator_private_key sign byzantine_handlers pre s mb /\
@@ -789,7 +792,9 @@ Section CadenceShareExposure.
           In ev (pre ++ suffix) ->
           cadence_chorus_event_outputs v (MOutputFinalized pv) ev ->
           pv_slot pv = s ->
-          pv = recover_proposals s (metablock_entries mb).
+          pv = fixed /\
+          mcp_cadence_safety_proofs.cadence_recovered
+            recover_proposals s (metablock_entries mb) pv.
   Proof.
     intros Hbinding Hpre Hbound Hknown.
     destruct (cadence_observer_threshold_has_release_threshold Hbinding Hpre Hknown)
@@ -878,7 +883,7 @@ Section CadenceShareExposure.
     incl owners validators ->
     mcp_quorum_size validators <= length owners ->
     Forall (fun v => cadence_derivable_share depth pre net0 (decrypt_share v s)) owners ->
-    exists mb : MetaBlockT,
+    exists (mb : MetaBlockT) (fixed : @ProposalVector Validator Payload),
       metablock_slot mb = s /\
       cadence_fixing_metablock_observed
         validator_private_key sign byzantine_handlers pre s mb /\
@@ -892,7 +897,9 @@ Section CadenceShareExposure.
           In ev (pre ++ suffix) ->
           cadence_chorus_event_outputs v (MOutputFinalized pv) ev ->
           pv_slot pv = s ->
-          pv = recover_proposals s (metablock_entries mb).
+          pv = fixed /\
+          mcp_cadence_safety_proofs.cadence_recovered
+            recover_proposals s (metablock_entries mb) pv.
   Proof.
     intros Hbinding Hpre Hbound Hnodup Hin Hsize Hshares.
     eapply cadence_observer_threshold_fixes_finalizations; try eassumption.

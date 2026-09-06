@@ -223,7 +223,10 @@ Section HonestShareSupport.
 
   Variable phase_gap : nat.
   Variable decrypt_share : Validator -> SlotT -> Share.
-  Variable recover_proposals : SlotT -> list EntryT -> @ProposalVector Validator Payload.
+  Variable recover_proposals : SlotT -> list EntryT -> list ChunkT ->
+    list (Validator * Share) -> option (@ProposalVector Validator Payload).
+  Let fast_certificate_shares (cert : FastCertT) :=
+    map (fun vote => (commit_vote_voter vote, commit_vote_share vote)) cert.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator -> list VoteT -> list ChunkT -> option (Root * Sig).
   Variable sign_entry sign_fallback_entry : Validator -> EntryT -> Sig.
@@ -357,7 +360,7 @@ Section HonestShareSupport.
 
   Local Lemma finalize_certificate_shares cert (st : StateT)
       (outputs : list OutputT) (st' : StateT) (sent : list (Validator * MessageT)) :
-    finalize_retained_certificate validators recover_proposals cert st =
+    finalize_retained_certificate validators recover_proposals fast_certificate_shares cert st =
       (outputs, st', sent) ->
     Forall P (retained_certificate_shares cert) ->
     Forall P (local_state_shares st) ->
@@ -365,6 +368,13 @@ Section HonestShareSupport.
     Forall (fun item => Forall P (mcp_message_shares (snd item))) sent.
   Proof.
     unfold finalize_retained_certificate, emit_finalization_outputs.
+    destruct (recover_proposals
+      (retained_finalization_slot cert) (retained_finalization_entries cert)
+      (mss_chunks (get_slot_state (retained_finalization_slot cert) st))
+      (retained_finalization_shares fast_certificate_shares cert)).
+    2: { intros Heq Hcert Hst. inversion Heq; subst.
+      split; [exact Hst|]. apply broadcast_shares.
+      destruct cert; exact Hcert. }
     intros Heq Hcert Hst. inversion Heq; subst; clear Heq.
     split.
     {
@@ -378,7 +388,7 @@ Section HonestShareSupport.
   Local Lemma process_certificate_shares cert (st : StateT)
       (outputs : list OutputT) (st' : StateT) (sent : list (Validator * MessageT)) :
     process_retained_finalization_certificate
-      validators recover_proposals sign_fallback_entry
+      validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate cert st =
       (outputs, st', sent) ->
     Forall P (retained_certificate_shares cert) ->
@@ -397,7 +407,7 @@ Section HonestShareSupport.
 
   Local Lemma retry_finalization_shares s (st : StateT)
       (outputs : list OutputT) (st' : StateT) (sent : list (Validator * MessageT)) :
-    retry_retained_finalization validators recover_proposals sign_fallback_entry
+    retry_retained_finalization validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate s st =
       (outputs, st', sent) ->
     Forall P (local_state_shares st) ->
@@ -695,7 +705,7 @@ Section HonestShareSupport.
 
   Local Lemma continue_chunk_shares me s (st st' : StateT)
       (outputs outputs' : list OutputT) (sent sent' : list (Validator * MessageT)) :
-    continue_after_chunk_progress validators decrypt_share recover_proposals
+    continue_after_chunk_progress validators decrypt_share recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries valid_commit_vote
       valid_fast_commit_certificate me s (outputs, st, sent) = (outputs', st', sent') ->
     Forall P (local_state_shares st) ->
@@ -708,7 +718,7 @@ Section HonestShareSupport.
     destruct (try_emit_pending_fallback_commit validators decrypt_share
       sign_fallback_entry sign_commit_entries me s (get_slot_state s st))
       as [slot1 fallback_sent] eqn:Hpending.
-    destruct (retry_retained_finalization validators recover_proposals sign_fallback_entry
+    destruct (retry_retained_finalization validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       s (put_slot_state s slot1 st)) as [[outs local] recovery_sent] eqn:Hretry.
     intros Heq Hst Hsent Hdirect. inversion Heq; subst; clear Heq.
@@ -779,7 +789,7 @@ Section HonestShareSupport.
 
   Local Lemma continue_chunk_sent_incl me s outputs (st : StateT)
       (sent : list (Validator * MessageT)) outputs' st' sent' :
-    continue_after_chunk_progress validators decrypt_share recover_proposals
+    continue_after_chunk_progress validators decrypt_share recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries valid_commit_vote
       valid_fast_commit_certificate me s (outputs, st, sent) =
       (outputs', st', sent') ->
@@ -807,7 +817,7 @@ Section HonestShareSupport.
       (sent : list (Validator * MessageT)) :
     honest_protocol_message_handler validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root sign_entry
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root sign_entry
       sign_fallback_entry sign_fallback_slot sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
@@ -1058,7 +1068,7 @@ Section HonestShareSupport.
       (sent : list (Validator * MessageT)) :
     honest_net_handler validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root sign_entry
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root sign_entry
       sign_fallback_entry sign_fallback_slot sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
@@ -1093,7 +1103,7 @@ Section HonestShareSupport.
   Lemma honest_open_slot_handler_shares me s
       (st st' : StateT) (outputs : list OutputT)
       (sent : list (Validator * MessageT)) :
-    honest_open_slot_handler validators recover_proposals sign_fallback_entry
+    honest_open_slot_handler validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       me s st = (outputs, st', sent) ->
     Forall P (local_state_shares st) ->
@@ -1109,7 +1119,7 @@ Section HonestShareSupport.
       {
         destruct (retained_finalization_recovery_ready _ _ _ _ _ _ _).
         {
-          destruct (finalize_retained_certificate _ _ _ _)
+          destruct (finalize_retained_certificate _ _ _ _ _)
             as [[outs1 local1] sent1] eqn:Hfinalize.
           intros Heq Hst. inversion Heq; subst; clear Heq.
           assert (Hopen := open_state_shares s st Hst).
@@ -1145,7 +1155,7 @@ Section HonestShareSupport.
   Lemma honest_input_handler_shares me inp
       (st st' : StateT) (outputs : list OutputT)
       (sent : list (Validator * MessageT)) :
-    honest_input_handler validators decrypt_share recover_proposals
+    honest_input_handler validators decrypt_share recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -1320,7 +1330,7 @@ Section HonestShareSupport.
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root sign_entry
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root sign_entry
       sign_fallback_entry sign_fallback_slot sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
@@ -1364,7 +1374,7 @@ Section HonestShareSupport.
   Lemma cadence_honest_input_handler_shares me inp
       (st st' : CadenceStateT) (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
-    cadence_honest_input_handler validators decrypt_share recover_proposals
+    cadence_honest_input_handler validators decrypt_share recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st = (outputs, st', sent) ->
@@ -1407,7 +1417,7 @@ Section HonestShareSupport.
       (st st' : StateT) (outputs : list OutputT)
       (sent : list (Validator * MessageT)) commands :
     cadence_open_chorus_slot validators network_delta phase_gap clock_epsilon
-      recover_proposals sign_fallback_entry sign_commit_entries
+      recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
       valid_commit_vote valid_fast_commit_certificate me s st =
       (outputs, st', sent, commands) ->
     Forall P (local_state_shares st) ->
@@ -1427,7 +1437,7 @@ Section HonestShareSupport.
       (st st' : StateT) (outputs : list OutputT)
       (sent : list (Validator * MessageT)) commands :
     cadence_open_scheduled_prefix validators network_delta phase_gap clock_epsilon
-      recover_proposals sign_fallback_entry sign_commit_entries
+      recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
       valid_commit_vote valid_fast_commit_certificate conductor_config
       me target scheduled st = (outputs, st', sent, commands) ->
     Forall P (local_state_shares st) ->
@@ -1477,7 +1487,7 @@ Section HonestShareSupport.
     cadence_honest_timer_handler validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries valid_fast_metablock valid_commit_vote
       valid_fast_commit_certificate valid_mvba_input try_fallback_metablock
