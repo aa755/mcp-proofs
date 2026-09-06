@@ -92,7 +92,9 @@ Section McpCadenceProtocolProofs.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option (ProposalVector Validator Payload).
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -968,7 +970,7 @@ Section McpCadenceProtocolProofs.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     mcp_completed_output_count outs <= 1.
   Proof.
@@ -1003,6 +1005,9 @@ Section McpCadenceProtocolProofs.
                validators sign_fallback_entry sign_commit_entries
                valid_commit_vote valid_fast_commit_certificate retained
                (open_slot_and_skip_lower s st));
+            simpl in Hhandler;
+            expose_finalization_recovery Hhandler ltac:(
+              inversion Hhandler; subst; simpl; lia);
             inversion Hhandler; subst;
             cbn [finalize_retained_certificate emit_finalization_outputs
               mcp_completed_output_count];
@@ -1216,7 +1221,7 @@ Section McpCadenceProtocolProofs.
     @cadence_honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     length sent <=
@@ -1231,7 +1236,7 @@ Section McpCadenceProtocolProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate me
            (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -1242,7 +1247,7 @@ Section McpCadenceProtocolProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ validators
            sign_fallback_entry sign_commit_entries valid_commit_vote
-           decrypt_share recover_proposals
+           decrypt_share recover_proposals fast_certificate_shares
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st)) as Hsent.
       rewrite Hmcp in Hsent.
@@ -1255,7 +1260,7 @@ Section McpCadenceProtocolProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate me
            (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -1274,7 +1279,7 @@ Section McpCadenceProtocolProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ validators
            sign_fallback_entry sign_commit_entries valid_commit_vote
-           decrypt_share recover_proposals
+           decrypt_share recover_proposals fast_certificate_shares
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st)) as Hsent.
       rewrite Hmcp in Hsent.
@@ -1379,7 +1384,7 @@ Section McpCadenceProtocolProofs.
       FastCommitCert MvbaCert _ _ _ _ _ _
       validators network_delta
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -1422,7 +1427,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -1457,7 +1462,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -1481,7 +1486,7 @@ Section McpCadenceProtocolProofs.
         MerkleProof Share Sig FastCommitCert MvbaCert))
       (timer_commands : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals
+      validators network_delta phase_gap clock_epsilon recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       me s st =
       (outputs, st', sent, timer_commands) ->
@@ -1495,7 +1500,7 @@ Section McpCadenceProtocolProofs.
     }
     destruct
       (honest_open_slot_handler
-         validators recover_proposals sign_fallback_entry
+         validators recover_proposals fast_certificate_shares sign_fallback_entry
          sign_commit_entries valid_commit_vote valid_fast_commit_certificate
          me s st) as [[open_outputs open_state] open_sent]
       eqn:Hhandler.
@@ -1517,7 +1522,7 @@ Section McpCadenceProtocolProofs.
         MerkleProof Share Sig FastCommitCert MvbaCert))
       (timer_commands : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals
+      validators network_delta phase_gap clock_epsilon recover_proposals fast_certificate_shares
       sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       conductor_config
       me target_slot_no scheduled_slots st =
@@ -1538,7 +1543,7 @@ Section McpCadenceProtocolProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
+             recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
              valid_commit_vote
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) st)
@@ -1546,7 +1551,7 @@ Section McpCadenceProtocolProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
+             recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
              valid_commit_vote
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest st1)
@@ -1565,7 +1570,7 @@ Section McpCadenceProtocolProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
+             recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries
              valid_commit_vote
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest st)
@@ -1660,7 +1665,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -5932,7 +5937,7 @@ Section McpCadenceProtocolProofs.
     cadence_honest_net_handler
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -5954,7 +5959,7 @@ Section McpCadenceProtocolProofs.
         (honest_net_handler
            validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share recover_proposals fallback_decoded_root
+           decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
            sign_commit_entries
            valid_chunk_message valid_vote_message valid_fast_metablock
@@ -6039,7 +6044,7 @@ Section McpCadenceProtocolProofs.
       (sent : list (Validator * CadenceMessageT)) :
     cadence_local_state_positive st ->
     cadence_honest_input_handler
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay me inp st =
       (outputs, st', sent) ->
     cadence_local_state_positive st'.
@@ -6050,7 +6055,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_input_handler] in Hhandler.
       destruct
         (honest_input_handler
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
       inversion Hhandler; subst; clear Hhandler.
@@ -6060,7 +6065,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_input_handler] in Hhandler.
       destruct
         (honest_input_handler
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent].
       destruct
@@ -6152,7 +6157,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -6201,7 +6206,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon recover_proposals fast_certificate_shares
            sign_fallback_entry sign_commit_entries
            valid_commit_vote
            valid_fast_commit_certificate conductor_config
@@ -6346,7 +6351,7 @@ Section McpCadenceProtocolProofs.
     cadence_honest_net_handler_full
       validators network_delta
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -6367,7 +6372,7 @@ Section McpCadenceProtocolProofs.
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share recover_proposals fallback_decoded_root
+           decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
            sign_commit_entries
            valid_chunk_message valid_vote_message valid_fast_metablock
@@ -6425,13 +6430,13 @@ Section McpCadenceProtocolProofs.
     @cadence_honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     @cadence_honest_input_timer_commands
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = timers ->
     In (COutputConductor (AcsCOutputScheduleOpen s not_before)) outputs ->
@@ -6447,7 +6452,7 @@ Section McpCadenceProtocolProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate me
            (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -6465,7 +6470,7 @@ Section McpCadenceProtocolProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate me
            (MInputMvbaDecision decided_slot mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -6547,7 +6552,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -6597,7 +6602,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon recover_proposals fast_certificate_shares
            sign_fallback_entry sign_commit_entries
            valid_commit_vote
            valid_fast_commit_certificate conductor_config
@@ -6656,7 +6661,7 @@ Section McpCadenceProtocolProofs.
     cadence_honest_net_handler_full
       validators network_delta
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -6677,7 +6682,7 @@ Section McpCadenceProtocolProofs.
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share recover_proposals fallback_decoded_root
+           decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
            sign_commit_entries
            valid_chunk_message valid_vote_message valid_fast_metablock
@@ -6784,13 +6789,13 @@ Section McpCadenceProtocolProofs.
     @cadence_honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     @cadence_honest_input_timer_commands
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
       me inp st = timers ->
     In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers ->
@@ -6806,7 +6811,7 @@ Section McpCadenceProtocolProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate me
            (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -6825,7 +6830,7 @@ Section McpCadenceProtocolProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators decrypt_share recover_proposals sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
+           validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry sign_commit_entries valid_commit_vote valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate me
            (MInputMvbaDecision decided_slot mb cert) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
@@ -6947,7 +6952,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -6999,7 +7004,7 @@ Section McpCadenceProtocolProofs.
       simpl in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon recover_proposals fast_certificate_shares
            sign_fallback_entry sign_commit_entries
            valid_commit_vote
            valid_fast_commit_certificate conductor_config
@@ -7072,7 +7077,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -7517,7 +7522,7 @@ Section McpCadenceProtocolProofs.
     cadence_honest_net_handler_full
       validators network_delta
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -7538,7 +7543,7 @@ Section McpCadenceProtocolProofs.
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share recover_proposals fallback_decoded_root
+           decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
            sign_commit_entries
            valid_chunk_message valid_vote_message valid_fast_metablock
@@ -7620,7 +7625,7 @@ Section McpCadenceProtocolProofs.
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
@@ -7685,7 +7690,7 @@ Section McpCadenceProtocolProofs.
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
         (cadence_open_scheduled_prefix
-           validators network_delta phase_gap clock_epsilon recover_proposals
+           validators network_delta phase_gap clock_epsilon recover_proposals fast_certificate_shares
            sign_fallback_entry sign_commit_entries
            valid_commit_vote
            valid_fast_commit_certificate conductor_config
