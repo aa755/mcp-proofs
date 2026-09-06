@@ -117,7 +117,9 @@ Section McpCadenceTheoremStatements.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> ProposalVectorT.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option ProposalVectorT.
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -200,7 +202,7 @@ Section McpCadenceTheoremStatements.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -991,11 +993,13 @@ Section McpCadenceTheoremStatements.
         metablock_slot mb = s ->
         entries = metablock_entries mb;
     cadence_recover_proposals_slot :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     cadence_recover_proposals_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries)
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector
   }.
 
   (**
@@ -1058,11 +1062,13 @@ Section McpCadenceTheoremStatements.
         metablock_slot mb = s ->
         entries = metablock_entries mb;
     cadence_public_recover_proposals_slot :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     cadence_public_recover_proposals_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries)
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector
   }.
 
   Definition cadence_log_wf_property (tr : list CadenceEventT) : Prop :=
@@ -1551,16 +1557,18 @@ Section McpCadenceTheoremStatements.
       contract rather than a protocol-progress assumption.
     *)
     cadence_liveness_da_recovery_available :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     (**
       Recovered vectors are structurally well formed.  Liveness needs this
       because the public conclusion promises a well-formed vector in the
       visible log, while the actual reconstruction function is abstract.
     *)
     cadence_liveness_da_recovery_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries);
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
     cadence_liveness_honest_quorum :
       cadence_honest_quorum;
     cadence_liveness_honest_votes_verify :
@@ -1721,11 +1729,13 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_fast_clock_votes_after_open :
       conductor_open_lag + clock_epsilon <= network_delta;
     cadence_public_liveness_da_recovery_available :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     cadence_public_liveness_da_recovery_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries);
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
     (**
@@ -1884,9 +1894,13 @@ Section McpCadencePublicSafetyStatement.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
 
-  (** Third-party erasure-code reconstruction operation. *)
+  (** Internal recovery implementation. The concrete instance uses only local
+      chunks and indexed shares; it is not a root-to-plaintext oracle. *)
   Variable recover_proposals :
-    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option (@ProposalVector Validator Payload).
+  Let fast_certificate_shares (cert : FastCommitCertT) :=
+    map (fun vote => (commit_vote_voter vote, commit_vote_share vote)) cert.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -2036,7 +2050,7 @@ Section McpCadencePublicSafetyStatement.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       cadence_validator_sign_proposal_root cadence_validator_sign_entry
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
@@ -2245,23 +2259,31 @@ Section McpCadencePublicSafetyStatement.
         te_time ev <= t ->
         @MetaBlock_R Validator Root Sig Sig
           (cadence_safe_signature_relation
-            (cadence_concrete_signature_safe tr t)) mb mb;
-    cadence_safety_recover_proposals_slot :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
-    cadence_safety_recover_proposals_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries)
+            (cadence_concrete_signature_safe tr t)) mb mb
   }.
 
-  (** Internal implementation adapter.  The concrete decoder and local MVBA
-      callback instance prove the last two fields; public primitive premises
-      are separated above so those implementation facts need not be assumed. *)
+  (** Internal implementation adapter. These recovery, decoder and callback
+      obligations are proved for the concrete implementations. They are not
+      fields of the public primitive environment above. *)
   Record CadenceSafetyEnvironment
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT) : Prop := {
     cadence_safety_primitive_environment :>
       CadenceSafetyPrimitiveEnvironment tr net;
+    cadence_safety_recover_proposals_slot :
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
+    cadence_safety_recover_proposals_wf :
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
+    (** Different sufficient local evidence sets recover the same vector. *)
+    cadence_safety_recover_proposals_agree :
+      forall s entries chunks shares chunks' shares' vector vector',
+        recover_proposals s entries chunks shares = Some vector ->
+        recover_proposals s entries chunks' shares' = Some vector' ->
+        vector = vector';
     cadence_public_mvba_external_validity :
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
