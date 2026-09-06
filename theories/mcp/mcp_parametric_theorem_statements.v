@@ -93,7 +93,9 @@ Section McpParametricTheoremStatements.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list (ChunkMessageT Sig) ->
+    list (Validator * Share) -> option (ProposalVector Validator Payload).
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list (VoteMessageT Sig) -> list (ChunkMessageT Sig) -> option (Root * Sig).
@@ -469,7 +471,7 @@ Section McpParametricTheoremStatements.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       mcp_validator_sign_proposal_root
       mcp_validator_sign_entry
       mcp_validator_sign_fallback_entry
@@ -503,7 +505,7 @@ Section McpParametricTheoremStatements.
       slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       mcp_validator_sign_proposal_root
       mcp_validator_sign_entry
       mcp_validator_sign_fallback_entry
@@ -561,7 +563,7 @@ Section McpParametricTheoremStatements.
         network_delta phase_gap clock_epsilon slot_at
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-        decrypt_share recover_proposals fallback_decoded_root
+        decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
         mcp_validator_sign_proposal_root
         mcp_validator_sign_entry
         mcp_validator_sign_fallback_entry

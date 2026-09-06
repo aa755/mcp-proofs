@@ -75,7 +75,12 @@ Section McpPublicSafetyProofs.
     SlotT -> Validator -> Root -> Validator -> list (@ChunkMessage Validator Root Chunk MerkleProof Sig) -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
-    SlotT -> list EntryT -> ProposalVector Validator Payload.
+    SlotT -> list EntryT -> list ChunkMessageT -> list (Validator * Share) ->
+    option (ProposalVector Validator Payload).
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
+
+  Let recovered s entries vector : Prop :=
+    exists chunks shares, recover_proposals s entries chunks shares = Some vector.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -125,7 +130,7 @@ Section McpPublicSafetyProofs.
       phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -168,7 +173,7 @@ Section McpPublicSafetyProofs.
       slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -186,7 +191,7 @@ Section McpPublicSafetyProofs.
       slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -252,7 +257,7 @@ Section McpPublicSafetyProofs.
            network_delta phase_gap clock_epsilon
            proposal_root proposal_chunk proposal_merkle_proof
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share recover_proposals fallback_decoded_root
+           decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
            sign_commit_entries
            valid_chunk_message valid_vote_message valid_fast_metablock
@@ -276,7 +281,7 @@ Section McpPublicSafetyProofs.
            network_delta phase_gap clock_epsilon
            proposal_root proposal_chunk proposal_merkle_proof
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share recover_proposals fallback_decoded_root
+           decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
            sign_commit_entries
            valid_chunk_message valid_vote_message valid_fast_metablock
@@ -300,7 +305,7 @@ Section McpPublicSafetyProofs.
       mcp_log_output_by_time tr t v log ->
       log_vectors_satisfy
         (recovered_vector_certified
-           recover_proposals mcp_commit_certificate_valid
+           recovered mcp_commit_certificate_valid
            valid_mvba_certificate)
         log.
   Proof.
@@ -319,7 +324,7 @@ Section McpPublicSafetyProofs.
          network_delta phase_gap clock_epsilon
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share recover_proposals fallback_decoded_root
+         decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
          sign_commit_entries
          valid_chunk_message valid_vote_message valid_fast_metablock
@@ -330,23 +335,26 @@ Section McpPublicSafetyProofs.
          byzantine_init byzantine_net_handler byzantine_input_handler
          byzantine_startup_handler byzantine_timer_handler local_clock
          (recovered_vector_certified
-            recover_proposals mcp_commit_certificate_valid
+            recovered mcp_commit_certificate_valid
             valid_mvba_certificate)
          tr net v ev log Hexec Hhonest).
     {
-      intros s entries cert Hcert.
+      intros s entries cert chunks shares vector Hcert Hresult.
       econstructor 1 with (cert:=McpFastCommitCertificate cert).
-      exact Hcert.
+      { exact Hcert. }
+      { exists chunks, shares. exact Hresult. }
     }
     {
-      intros s entries cert Hcert.
+      intros s entries cert chunks shares vector Hcert Hresult.
       econstructor 1 with (cert:=McpFallbackCommitCertificate cert).
-      exact Hcert.
+      { exact Hcert. }
+      { exists chunks, shares. exact Hresult. }
     }
     {
-      intros mb cert Hcert.
+      intros mb cert chunks shares vector Hcert Hresult.
       econstructor 2.
-      exact Hcert.
+      { exact Hcert. }
+      { exists chunks, shares. exact Hresult. }
     }
     { exact Hin. }
     { exact Hout. }
@@ -379,7 +387,7 @@ Section McpPublicSafetyProofs.
          network_delta phase_gap clock_epsilon
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share recover_proposals fallback_decoded_root
+         decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
          sign_commit_entries
          valid_chunk_message valid_vote_message valid_fast_metablock
@@ -603,7 +611,7 @@ Section McpPublicSafetyProofs.
       slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -720,7 +728,7 @@ Section McpPublicSafetyProofs.
       slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -737,7 +745,7 @@ Section McpPublicSafetyProofs.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -870,12 +878,22 @@ Section McpPublicSafetyProofs.
         exact (Hskipped_observed1 slot_no Hskipped).
       }
     }
+    assert (Hrecovered_slot : forall s entries vector,
+      recovered s entries vector -> pv_slot vector = s).
+    { intros s entries vector [chunks [shares Hresult]].
+      eapply Hrecover_slot; eassumption. }
+    assert (Hrecovered_agree : forall s entries left right,
+      recovered s entries left -> recovered s entries right -> left = right).
+    { intros s entries left right [chunks [shares Hleft]]
+        [chunks' [shares' Hright]].
+      eapply (mcp_recover_proposals_agree Henv); eassumption. }
     refine
       (@logs_consistent_from_resolved_certified
          Validator Payload Root Sig McpCommitCertificate MvbaCert _
-         recover_proposals mcp_commit_certificate_valid
+         recovered mcp_commit_certificate_valid
          valid_mvba_certificate (mcp_slot_in_schedule slot_at)
-         _ Hcommit_agree Hmvba_agree Hcommit_mvba_agree Hrecover_slot
+         _ Hcommit_agree Hmvba_agree Hcommit_mvba_agree Hrecovered_slot
+         Hrecovered_agree
          log1 log2 completed1 skipped1 completed2 skipped2
          Hresolved1 Hresolved2 Hwf1 Hwf2 Huses1 Huses2
          Hcert1 Hcert2 Hcross12 Hcross21).
@@ -899,7 +917,7 @@ Section McpPublicSafetyProofs.
       slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock

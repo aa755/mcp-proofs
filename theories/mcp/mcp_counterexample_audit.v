@@ -159,9 +159,13 @@ Section PrefixAgreementCounterexample.
       : bool := true.
 
   Definition audit_recover_proposals
-      (s : @Slot bool) (_entries : list (@Entry bool bool))
-      : @ProposalVector bool bool :=
-    {| pv_slot := s; pv_entries := [] |}.
+      (_s : @Slot bool) (_entries : list (@Entry bool bool))
+      (_chunks : list (@ChunkMessage bool bool bool bool bool))
+      (_shares : list (bool * bool))
+      : option (@ProposalVector bool bool) := None.
+
+  Definition audit_fast_certificate_shares
+      (_cert : bool) : list (bool * bool) := [].
 
   Definition audit_fallback_decoded_root
       (_me : bool) (_slot : @Slot bool) (_proposer : bool)
@@ -269,7 +273,7 @@ Section PrefixAgreementCounterexample.
       1 1 0
       audit_proposal_root audit_proposal_chunk audit_proposal_merkle_proof
       audit_fallback_reencoded_chunk audit_fallback_reencoded_merkle_proof
-      audit_decrypt_share audit_recover_proposals
+      audit_decrypt_share audit_recover_proposals audit_fast_certificate_shares
       audit_fallback_decoded_root
       audit_sign_proposal_root audit_sign_entry audit_sign_fallback_entry
       audit_sign_fallback_slot audit_sign_commit_entries
@@ -345,7 +349,7 @@ Section PrefixAgreementCounterexample.
       1 1 0
       audit_proposal_root audit_proposal_chunk audit_proposal_merkle_proof
       audit_fallback_reencoded_chunk audit_fallback_reencoded_merkle_proof
-      audit_decrypt_share audit_recover_proposals
+      audit_decrypt_share audit_recover_proposals audit_fast_certificate_shares
       audit_fallback_decoded_root
       audit_sign_proposal_root audit_sign_entry audit_sign_fallback_entry
       audit_sign_fallback_slot audit_sign_commit_entries
@@ -462,7 +466,7 @@ Section PrefixAgreementCounterexample.
       1 1 0
       audit_proposal_root audit_proposal_chunk audit_proposal_merkle_proof
       audit_fallback_reencoded_chunk audit_fallback_reencoded_merkle_proof
-      audit_decrypt_share audit_recover_proposals
+      audit_decrypt_share audit_recover_proposals audit_fast_certificate_shares
       audit_fallback_decoded_root
       audit_sign_proposal_root audit_sign_entry audit_sign_fallback_entry
       audit_sign_fallback_slot audit_sign_commit_entries

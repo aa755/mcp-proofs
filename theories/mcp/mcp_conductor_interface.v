@@ -62,7 +62,9 @@ Section McpConductorInterface.
   Variable decrypt_share : Validator -> Slot Validator -> Share.
   Variable recover_proposals :
     Slot Validator -> list (@Entry Validator Root) ->
-    ProposalVector Validator Payload.
+    list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
+    list (Validator * Share) -> option (ProposalVector Validator Payload).
+  Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
   Variable fallback_decoded_root :
     Validator -> Slot Validator -> Validator ->
     list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
@@ -150,7 +152,7 @@ Section McpConductorInterface.
       phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -172,7 +174,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -1742,11 +1744,20 @@ Section McpConductorInterface.
         metablock_slot mb = s ->
         entries = metablock_entries mb;
     mcp_safety_module_recover_proposals_slot :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     mcp_safety_module_recover_proposals_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries)
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
+    (** Internal implementation contract: the decoded Cadence instantiation
+        derives agreement from Merkle binding and reconstruction correctness. *)
+    mcp_safety_module_recover_proposals_agree :
+      forall s entries chunks shares chunks' shares' vector vector',
+        recover_proposals s entries chunks shares = Some vector ->
+        recover_proposals s entries chunks' shares' = Some vector' ->
+        vector = vector'
   }.
 
   Lemma mcp_safety_environment_from_module_and_conductor
@@ -1761,7 +1772,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -1802,7 +1813,9 @@ Section McpConductorInterface.
       mcp_recover_proposals_slot :=
         mcp_safety_module_recover_proposals_slot Hmodule;
       mcp_recover_proposals_wf :=
-        mcp_safety_module_recover_proposals_wf Hmodule
+        mcp_safety_module_recover_proposals_wf Hmodule;
+      mcp_recover_proposals_agree :=
+        mcp_safety_module_recover_proposals_agree Hmodule
     |}.
   Qed.
 
@@ -1940,11 +1953,13 @@ Section McpConductorInterface.
     mcp_liveness_module_fallback_decoded_sigs_safe :
       mcp_trace_fallback_decoded_sigs_safe tr;
     mcp_liveness_module_da_recovery_available :
-      forall s entries,
-        pv_slot (recover_proposals s entries) = s;
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        pv_slot vector = s;
     mcp_liveness_module_da_recovery_wf :
-      forall s entries,
-        proposal_vector_wf (recover_proposals s entries);
+      forall s entries chunks shares vector,
+        recover_proposals s entries chunks shares = Some vector ->
+        proposal_vector_wf vector;
     mcp_liveness_module_mvba_decisions :
       forall s t deadline,
         In s watched_slots ->
@@ -1976,7 +1991,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -2145,7 +2160,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -2196,7 +2211,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -2264,7 +2279,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
@@ -2293,7 +2308,7 @@ Section McpConductorInterface.
       network_delta phase_gap clock_epsilon slot_at
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock

@@ -258,6 +258,12 @@
 
   ** Main Names
 
+  The concrete recovery instance is proved by [cadence_decoded_safety_holds]
+  and [cadence_decoded_liveness_holds]. These instantiate both
+  [fallback_decode] and [try_recover]; no recovery-success assumption is left
+  to the environment. [try_recover_share_availability] proves that successful
+  recovery uses a quorum of distinct verified shares actually supplied to it.
+
   For composed Cadence, start with [cadence_public_safety_target],
   [cadence_public_liveness_target], and [cadence_public_correctness_target].
   Their proofs are [cadence_public_safety_target_holds],
@@ -317,7 +323,9 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs.
     entry point. [cadence_decoded_safety_holds] and
     [cadence_decoded_liveness_holds] discharge the older proof adapters'
     decoder-source and decoder-authenticity obligations using
-    [fallback_decode]. MVBA uses a local callback with a unit token, not a
+    [fallback_decode], and recovery completeness and agreement using
+    [try_recover] and the primitive reconstruction laws. MVBA uses a local
+    callback with a unit token, not a
     transferable certificate. These theorems use the same timed execution and
     finalization/log conclusions as the existing composition proof. *)
 Require Import monad.proofs.consensus.mcp.mcp_fallback_decode.

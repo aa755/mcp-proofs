@@ -857,7 +857,16 @@ Section McpTheoremStatements.
     mcp_recover_proposals_wf :
       forall s entries chunks shares vector,
         recover_proposals s entries chunks shares = Some vector ->
-        proposal_vector_wf vector
+        proposal_vector_wf vector;
+    (** Internal recovery-module contract: sufficient local evidence subsets
+        yield the same plaintext vector. The decoded Cadence instance proves
+        this from Merkle binding, erasure decoding, and key reconstruction;
+        it is not a primitive/environment premise of that final theorem. *)
+    mcp_recover_proposals_agree :
+      forall s entries chunks shares chunks' shares' vector vector',
+        recover_proposals s entries chunks shares = Some vector ->
+        recover_proposals s entries chunks' shares' = Some vector' ->
+        vector = vector'
   }.
 
   (**

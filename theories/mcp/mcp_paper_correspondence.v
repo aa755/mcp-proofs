@@ -137,16 +137,19 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
 (**
   ** Abstract modules and cryptographic boundaries
 
-  The model intentionally leaves several paper modules abstract while exposing
-  their required contracts:
+  Older standalone Chorus interfaces parameterize certificate construction
+  and recovery. The concrete composed instance in
+  [mcp_cadence_decoded_proofs] instead uses the executable certificate builders,
+  [fallback_decode], and [try_recover]. Recovery receives actual local chunks
+  and indexed shares, and returns [None] while required material is absent.
+  Its completeness and agreement laws are proved from the erasure-code,
+  Merkle-binding, and threshold-key primitive contracts. Recovery success is
+  not a public environment premise.
 
-  - certificate verification and aggregation hooks for fast commits, fast
-    meta-blocks, fallback votes, and MVBA certificates;
-  - DA recovery through [recover_proposals];
-  - MVBA termination through the trace-level callback condition in
-    [McpLivenessEnvironment]; and
-  - signatures and Byzantine behavior through the key-parametric public model
-    in [mcp_parametric_theorem_statements].
+  ACS and MVBA retain distributed-module contracts. MVBA decisions arrive as
+  trusted local callbacks with unit tokens, not transferable certificates.
+  Cryptographic operations, erasure coding, and their primitive correctness
+  laws remain abstract.
 
   The key-parametric theorem surface gives Byzantine handlers only Byzantine
   private keys and a polymorphic interface over private keys and signatures.
@@ -195,13 +198,19 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
   The causal-share variant also needs transferable recovery material.
   [cadence_public_valid_retained_certificate_carries_share_quorum] proves
   that the concrete certificates carry a quorum of slot-key shares, and
-  [MMsgRecoveryBundle] transports the chunks used by a finalizer. The current
-  causal LaTeX draft still describes signature-only commitment certificates.
-  Its totality argument cannot infer delivery of all certificate contributors'
-  shares: Byzantine contributors may send their shares only to the first
-  finalizer. Raising reconstruction to [2f+1] shares therefore requires
-  forwarding those shares, as the Rocq representation does. This is a
-  protocol difference, not a consequence of reliable honest packet delivery.
+  [MMsgRecoveryBundle] transports the chunks used by a finalizer. The causal
+  LaTeX draft now also retains indexed shares in commit certificates and
+  broadcasts recovery material before abandoning the slot. This forwarding
+  is necessary: Byzantine contributors may send their shares only to the first
+  finalizer, so reliable honest packet delivery alone cannot supply another
+  receiver with those shares.
+
+  [try_recover_share_availability] proves that a successful local recovery
+  used a quorum of distinct verified shares present in its inputs.
+  [try_recover_plaintext] relates a positive result to the committed ciphertext
+  and the primitive decryption, parsing, and payload-signature checks.
+  [cadence_decoded_liveness_holds] derives recovery success from the received
+  certificates and chunks; it does not assume that plaintext is available.
 
   Counterexamples that were found while shaping the statements are recorded in
   [mcp_counterexample_audit].  That audit is part of the compiled Coq
