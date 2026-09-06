@@ -336,6 +336,71 @@ Section CadenceDecodedModel.
     { apply mcp_liveness_get_put_slot_state_neq. exact Hneq. }
   Qed.
 
+  (** Specification-only key of a slot. Handlers cannot call this function:
+      the executable recovery code obtains keys only from [reconstruct_key]. *)
+  Variable slot_key : SlotT -> DecryptionKey.
+
+  (** Laws of the Merkle commitment, erasure code, and threshold-key primitive.
+      None asserts availability of packets, a successful protocol action, or
+      any property of the Chorus/Cadence construction. *)
+  Record CadenceRecoveryPrimitiveLaws : Prop := {
+    (** An accepted leaf with a committed codeword root is that codeword's
+        symbol at the claimed registered index. *)
+    decoded_verified_leaf_binding :
+      forall chunk ciphertext,
+        valid_chunk_message chunk = true ->
+        commit_codeword (map (fun v => (v, encode ciphertext v)) validators) =
+          chunk_header_root (chunk_message_header chunk) ->
+        chunk_message_chunk chunk =
+          encode ciphertext (chunk_message_recipient chunk);
+    (** Sufficient distinct authentic indexed symbols reconstruct their
+        ciphertext. Malformed encodings need not decode. *)
+    decoded_erasure_correct :
+      forall ciphertext symbols,
+        List.NoDup (map fst symbols) ->
+        mcp_fallback_qc_size validators <= length symbols ->
+        Forall (fun pair : Validator * Chunk =>
+          In (fst pair) validators /\
+          snd pair = encode ciphertext (fst pair)) symbols ->
+        decode symbols = Some ciphertext;
+    (** Sufficient distinct verified slot-key shares reconstruct the same
+        slot key, regardless of which registered share subset was supplied. *)
+    decoded_key_reconstruction_correct :
+      forall s shares,
+        List.NoDup (map fst shares) ->
+        mcp_quorum_size validators <= length shares ->
+        Forall (fun pair : Validator * Share =>
+          In (fst pair) validators /\
+          bool_decide (snd pair = decrypt_share (fst pair) s) = true) shares ->
+        reconstruct_key s shares = Some (slot_key s)
+  }.
+
+  Hypothesis recovery_primitives : CadenceRecoveryPrimitiveLaws.
+
+  (** The completeness contract of the generic composed proof is a theorem
+      for the chosen recovery implementation, not an additional public
+      liveness assumption. The caller must already possess the input bytes. *)
+  Lemma cadence_decoded_recovery_complete :
+    forall s entries chunks shares,
+      List.NoDup (slot_proposers s) ->
+      map entry_proposer entries = slot_proposers s ->
+      Forall (fun entry => entry_slot entry = s) entries ->
+      forallb valid_chunk_message chunks = true ->
+      entries_chunk_quorums_reached validators entries chunks = true ->
+      List.NoDup (map fst shares) ->
+      Forall (fun item => snd item = decrypt_share (fst item) s) shares ->
+      mcp_quorum_size validators <= length shares ->
+      exists vector, recover_proposals s entries chunks shares = Some vector.
+  Proof.
+    intros s entries chunks shares Hproposers Hcover Hslots Hchunks
+      Hquorums Hdistinct Hshares Hcount.
+    eapply try_recover_protocol_inputs_complete; try eassumption.
+    { exact (decoded_key_reconstruction_correct recovery_primitives). }
+    intros v share Hin. split; [apply validators_all|].
+    apply bool_decide_eq_true_2.
+    apply Forall_forall with (x:=(v, share)) in Hshares; assumption.
+  Qed.
+
   Lemma cadence_decoded_safety_adapter
       (tr : list CadencePublicEventT) (net : CadencePublicNetworkT) :
     CadenceSafetyPrimitiveEnvironment registered_signer tr net ->
@@ -343,6 +408,12 @@ Section CadenceDecodedModel.
   Proof.
     intro Henv. constructor.
     { exact Henv. }
+    { intros. eapply try_recover_slot; eassumption. }
+    { intros. eapply try_recover_well_formed; eassumption. }
+    { intros. eapply try_recover_consistent; try eassumption.
+      { exact (decoded_verified_leaf_binding recovery_primitives). }
+      { exact (decoded_erasure_correct recovery_primitives). }
+      { exact (decoded_key_reconstruction_correct recovery_primitives). } }
     { intros mb cert Hvalid. exact Hvalid. }
     { apply fallback_decode_source_in_inputs. }
   Qed.
@@ -388,10 +459,13 @@ Section CadenceDecodedModel.
   Proof.
     intros Hexec Hsafety Hchunks Hencode Hlive.
     eapply cadence_public_liveness_target_holds.
+    { exact cadence_decoded_recovery_complete. }
     { exact Hexec. }
     { apply cadence_decoded_safety_adapter. exact Hsafety. }
     constructor.
     { exact Hlive. }
+    { intros. eapply try_recover_slot; eassumption. }
+    { intros. eapply try_recover_well_formed; eassumption. }
     { apply fallback_decode_authentic. exact Hchunks. }
     intros me s proposer votes chunks root signature dst Hdst Hdecoded.
     eapply fallback_decode_reencoded_valid; eauto.
