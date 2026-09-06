@@ -80713,6 +80713,66 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  (** Internal implementation obligation for the abstract recovery callback.
+      The concrete instance proves this from certificate provenance and the
+      erasure-code/key-reconstruction laws. It assumes no delivery or future
+      progress: the required chunks must already be supplied to this call. *)
+  Definition mcp_certificate_recovery_complete
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert) : Prop :=
+    forall chunks,
+      retained_finalization_certificate_valid validators sign_fallback_entry
+        sign_commit_entries valid_commit_vote valid_fast_commit_certificate cert = true ->
+      forallb valid_chunk_message chunks = true ->
+      entries_chunk_quorums_reached validators
+        (retained_finalization_entries cert) chunks = true ->
+      exists vector,
+        recover_proposals (retained_finalization_slot cert)
+          (retained_finalization_entries cert) chunks
+          (retained_finalization_shares fast_certificate_shares cert) = Some vector.
+
+  (** This proof interface is restricted to certificates actually retained by
+      the execution, including certificates retained when recovery returned
+      [None]. Arbitrary lists of verifying signatures are not execution
+      witnesses. The composed concrete proof discharges this interface. *)
+  Definition mcp_recovery_implementation_for_slot
+      (net : McpNetworkT) (s : SlotT) : Prop :=
+    forall v st cert,
+      tn_state net v = McpHonestState st ->
+      In cert (mls_finalization_certificates st) ->
+      retained_finalization_slot cert = s ->
+      mcp_certificate_recovery_complete cert.
+
+  Lemma mcp_recovery_implementation_before_suffix
+      net net' suffix v st cert s :
+    mcp_recovery_implementation_for_slot net' s ->
+    @timed_step_star McpTimedParamsT net net' suffix ->
+    tn_state net v = McpHonestState st ->
+    In cert (mls_finalization_certificates st) ->
+    retained_finalization_slot cert = s ->
+    mcp_certificate_recovery_complete cert.
+  Proof.
+    intros Hcomplete Hsuffix Hstate Hin Hslot.
+    destruct (mcp_liveness_timed_step_star_retained_certificates_incl_valid
+      v Hsuffix Hstate) as [st' [Hstate' [Hincl _]]].
+    exact (Hcomplete v st' cert Hstate' (Hincl cert Hin) Hslot).
+  Qed.
+
+  Lemma mcp_ready_finalization_certificate_in s (st : McpLocalStateT)
+      certificates selected :
+    ready_finalization_certificate_for validators sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      s st certificates = Some selected ->
+    In selected certificates.
+  Proof.
+    induction certificates as [|cert rest IH]; simpl; [discriminate|].
+    destruct (decidable.bool_decide (retained_finalization_slot cert = s) &&
+      retained_finalization_recovery_ready validators sign_fallback_entry
+        sign_commit_entries valid_commit_vote valid_fast_commit_certificate cert st).
+    { intros H. inversion H; subst. left. reflexivity. }
+    { intros H. right. exact (IH H). }
+  Qed.
+
   Lemma mcp_liveness_honest_open_input_with_retained_certificate_completes
       (me : Validator) (s : SlotT)
       (st st' : McpLocalStateT)
@@ -80731,9 +80791,14 @@ Section McpLivenessProofs.
     retained_finalization_recovery_ready
       validators sign_fallback_entry sign_commit_entries
       valid_commit_vote valid_fast_commit_certificate retained st = true ->
+    mcp_local_chunks_valid st ->
+    (forall selected,
+      In selected (mls_finalization_certificates st) ->
+      retained_finalization_slot selected = s ->
+      mcp_certificate_recovery_complete selected) ->
     In (MOutputCompleted (slot_number s)) outs.
   Proof.
-    intros Hhandler Hopened Hin Hslot Hready.
+    intros Hhandler Hopened Hin Hslot Hready Hchunks Hrecover.
     cbn [honest_input_handler] in Hhandler.
     unfold honest_open_slot_handler in Hhandler.
     destruct (slot_opened s st || slot_resolved s st).
@@ -80779,6 +80844,22 @@ Section McpLivenessProofs.
     unfold retained_finalization_recovery_ready in Hselected_ready.
     apply Bool.andb_true_iff in Hselected_ready.
     destruct Hselected_ready as [Hselected_valid Hselected_quorums].
+    assert (Hselected_in : In selected (mls_finalization_certificates st)).
+    { pose proof (@mcp_ready_finalization_certificate_in s opened_state
+        (mls_finalization_certificates opened_state) selected Hselected) as Hin_selected.
+      subst opened_state.
+      rewrite mcp_liveness_open_slot_preserves_retained_certificates in Hin_selected.
+      exact Hin_selected. }
+    assert (Hselected_recovery : exists vector,
+      recover_proposals (retained_finalization_slot selected)
+        (retained_finalization_entries selected)
+        (mss_chunks (get_slot_state (retained_finalization_slot selected) opened_state))
+        (retained_finalization_shares fast_certificate_shares selected) = Some vector).
+    { apply (Hrecover selected Hselected_in Hselected_slot).
+      { exact Hselected_valid. }
+      { apply (proj1 (mcp_liveness_open_slot_preserves_local_chunks_valid s Hchunks
+          (retained_finalization_slot selected))). }
+      { exact Hselected_quorums. } }
     rewrite Hselected_valid in Hhandler.
     fold opened_state in Hhandler.
     unfold retained_finalization_recovery_ready in Hhandler.
@@ -80793,7 +80874,7 @@ Section McpLivenessProofs.
     right.
     pose proof
       (mcp_liveness_finalize_retained_certificate_outputs_completed
-         Hfinalize)
+         Hfinalize Hselected_recovery)
       as Hcompleted.
     rewrite Hselected_slot in Hcompleted.
     exact Hcompleted.
@@ -81035,6 +81116,68 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_recovery_bundle_handled_retains_certificate
+      (now : LocalTime) (me src : Validator)
+      (cert : @RetainedFinalizationCertificate Validator Root Share Sig FastCommitCert)
+      (chunks : list ChunkMessageT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    recovery_bundle_valid validators sign_fallback_entry sign_commit_entries
+      valid_chunk_message valid_commit_vote valid_fast_commit_certificate cert chunks = true ->
+    slot_finalized (retained_finalization_slot cert) st = false ->
+    slot_skipped (retained_finalization_slot cert) st = false ->
+    honest_net_handler validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fast_certificate_shares fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock now me src (MMsgRecoveryBundle cert chunks) st =
+      (outs, st', sent) ->
+    In cert (mls_finalization_certificates st').
+  Proof.
+    intros Hbundle Hfinal Hskip Hhandler.
+    unfold honest_net_handler in Hhandler.
+    cbn [effective_received_message erm_src erm_message
+      honest_protocol_message_handler] in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler by
+      (repeat split; assumption).
+    destruct (active_participating (retained_finalization_slot cert) st).
+    { rewrite (mcp_liveness_process_retained_preserves_retained_certificates
+        cert _ Hhandler). simpl. left. reflexivity. }
+    { inversion Hhandler; subst. simpl. left. reflexivity. }
+  Qed.
+
+  Lemma mcp_recovery_bundle_supplies_recovery_inputs cert chunks st :
+    mcp_certificate_recovery_complete cert ->
+    mcp_local_chunks_valid st ->
+    recovery_bundle_valid validators sign_fallback_entry sign_commit_entries
+      valid_chunk_message valid_commit_vote valid_fast_commit_certificate cert chunks = true ->
+    exists vector,
+      recover_proposals (retained_finalization_slot cert)
+        (retained_finalization_entries cert)
+        (mss_chunks (record_valid_vote_chunks valid_chunk_message false chunks
+          (get_slot_state (retained_finalization_slot cert) st)))
+        (retained_finalization_shares fast_certificate_shares cert) = Some vector.
+  Proof.
+    intros Hcomplete Hchunks Hbundle.
+    pose proof (mcp_liveness_recovery_bundle_import_ready cert chunks st Hbundle) as Hready.
+    unfold retained_finalization_recovery_ready in Hready.
+    cbn zeta in Hready.
+    change (retained_finalization_certificate_valid validators sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate cert &&
+      entries_chunk_quorums_reached validators (retained_finalization_entries cert)
+        (mss_chunks (get_slot_state (retained_finalization_slot cert)
+          (put_slot_state (retained_finalization_slot cert)
+            (record_valid_vote_chunks valid_chunk_message false chunks
+              (get_slot_state (retained_finalization_slot cert) st)) st))) = true) in Hready.
+    rewrite mcp_liveness_get_put_slot_state_eq in Hready.
+    apply Bool.andb_true_iff in Hready as [Hvalid Hquorums].
+    apply Hcomplete; [exact Hvalid| |exact Hquorums].
+    exact (proj1 (mcp_liveness_record_valid_vote_chunks_preserves_chunks_valid
+      false chunks (Hchunks (retained_finalization_slot cert)))).
+  Qed.
+
   Lemma
     mcp_completion_event_propagates_valid_commit_evidence_to_honest_receiver
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -81047,6 +81190,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net target_slot ->
     In target_slot watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell target_slot ->
     @honest_node Validator node_is_honest v ->
@@ -81065,7 +81209,7 @@ Section McpLivenessProofs.
         tr deadline dst (slot_number target_slot) ->
     mcp_slot_completed_by_time tr deadline dst (slot_number target_slot).
   Proof.
-    intros Hexec Henv Hwatched Helig Hhonest_v Hhonest_dst Hin Hcompleted
+    intros Hexec Henv Hrecover_implementation Hwatched Helig Hhonest_v Hhonest_dst Hin Hcompleted
       Hdst_in Hpost_gst Hdelivery_bound Hopen_deadline Htrace_reaches
       Hnot_completed_deadline Hnot_skipped_deadline.
     assert
@@ -81144,6 +81288,33 @@ Section McpLivenessProofs.
       [Htr [Hprefix [Hstep [Hsuffix
         [Hstate_before [Hstate_after [Hhandler _Htag]]]]]]].
     rewrite Hdst_delivered in Hstate_before, Hstate_after.
+    assert (Hprefix_after : initialized_timed_execution (pre ++ [deliver_ev]) net_after).
+    { eapply mcp_timed_step_star_app; [exact Hprefix|].
+      econstructor; [exact Hstep|constructor]. }
+    destruct (mcp_liveness_initialized_honest_local_chunks_valid
+      Hprefix Hhonest_dst) as [st_valid [Hstate_valid Hchunks_before]].
+    rewrite Hstate_before in Hstate_valid. inversion Hstate_valid; subst st_valid; clear Hstate_valid.
+    destruct (mcp_liveness_initialized_honest_local_chunks_valid
+      Hprefix_after Hhonest_dst) as [st_valid [Hstate_valid Hchunks_after]].
+    rewrite Hstate_after in Hstate_valid. inversion Hstate_valid; subst st_valid; clear Hstate_valid.
+    destruct (mcp_liveness_unresolved_state_components_by_time_bound
+      (tr:=tr) (pre:=pre) (post:=post) (ev:=deliver_ev)
+      (net_before:=net_before) (net_after:=net_after) (net_final:=net)
+      (v:=dst) (st:=st_before) (bound:=deadline) target_slot
+      Htr Hprefix Hstep Hsuffix Hhonest_dst Hstate_before
+      Hdeliver_by_deadline Hnot_completed_deadline Hnot_skipped_deadline)
+      as [Hretained_not_finalized Hretained_not_skipped].
+    assert (Hretained_in_after : In retained (mls_finalization_certificates st_after)).
+    { eapply mcp_recovery_bundle_handled_retains_certificate; [exact Hbundle| | |].
+      { rewrite Hretained_slot. exact Hretained_not_finalized. }
+      { rewrite Hretained_slot. exact Hretained_not_skipped. }
+      { rewrite <- Hrecovery. exact Hhandler. } }
+    assert (Hretained_recoverable : mcp_certificate_recovery_complete retained).
+    { eapply mcp_recovery_implementation_before_suffix;
+        [exact Hrecover_implementation|exact Hsuffix|exact Hstate_after|
+         exact Hretained_in_after|exact Hretained_slot]. }
+    pose proof (mcp_recovery_bundle_supplies_recovery_inputs
+      chunks Hretained_recoverable Hchunks_before Hbundle) as Hrecover_inputs.
     assert
       (Hdeliver_event_completed :
         In (MOutputCompleted (slot_number target_slot)) outputs ->
@@ -81229,7 +81400,7 @@ Section McpLivenessProofs.
 	             (local_clock (tp_dst delivered_packet) (te_time deliver_ev))
              (tp_dst delivered_packet) (tp_src delivered_packet)
              retained chunks st_before
-             Hbundle) as Hrecovery_completed.
+             Hrecover_inputs Hbundle) as Hrecovery_completed.
         rewrite Hretained_slot in Hrecovery_completed.
         exact
           (Hrecovery_completed
@@ -81326,7 +81497,7 @@ Section McpLivenessProofs.
 	               (local_clock (tp_dst delivered_packet) (te_time deliver_ev))
                (tp_dst delivered_packet) (tp_src delivered_packet)
                retained chunks st_before
-               Hbundle) as Hrecovery_completed.
+               Hrecover_inputs Hbundle) as Hrecovery_completed.
           rewrite Hretained_slot in Hrecovery_completed.
           exact
             (Hrecovery_completed
@@ -81424,10 +81595,25 @@ Section McpLivenessProofs.
            (s:=target_slot)
            (st':=st_after_open)
            (outs:=open_outputs) (sent:=sent_open)
-           dst st_open retained
+           dst retained
            Hopen_handler Hopened_in Hretained_open
            Hretained_slot Hready_open)
         as Hcompleted_open.
+      assert (Hchunks_open : mcp_local_chunks_valid st_open).
+      { destruct (mcp_liveness_timed_step_star_preserves_local_chunks_valid
+          dst Hbetween Hstate_after Hchunks_after) as [st_valid [Hstate_valid Hvalid]].
+        rewrite Hstate_open in Hstate_valid. inversion Hstate_valid; subst st_valid.
+        exact Hvalid. }
+      specialize (Hcompleted_open Hchunks_open).
+      assert (Hselected_complete : forall selected,
+        In selected (mls_finalization_certificates st_open) ->
+        retained_finalization_slot selected = target_slot ->
+        mcp_certificate_recovery_complete selected).
+      { intros selected Hselected Hslot.
+        eapply mcp_recovery_implementation_before_suffix;
+          [exact Hrecover_implementation| |exact Hstate_open|exact Hselected|exact Hslot].
+        econstructor; [exact Hopen_step|exact Hafter_open]. }
+      specialize (Hcompleted_open Hselected_complete).
       unfold mcp_slot_completed_by_time.
       exists ev_open.
       split.
@@ -81731,6 +81917,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -81744,7 +81931,7 @@ Section McpLivenessProofs.
         dst (slot_number s) ->
     ~ mcp_slot_completed_by_time tr t sender (slot_number s).
   Proof using Type.
-    intros Hexec Henv Hin Helig Hsender_honest Hdst_honest Hdst_in
+    intros Hexec Henv Hrecover_implementation Hin Helig Hsender_honest Hdst_honest Hdst_in
       Htime_upper Hdst_not_completed Hsender_completed.
     destruct
       (mcp_liveness_conductor_opens_watched_slots
@@ -81890,6 +82077,7 @@ Section McpLivenessProofs.
     {
       exact Henv.
     }
+    { exact Hrecover_implementation. }
     {
       exact Hin.
     }
@@ -87036,6 +87224,10 @@ Section McpLivenessProofs.
                valid_commit_vote valid_fast_commit_certificate retained
                (open_slot_and_skip_lower s st)).
           {
+            expose_finalization_recovery Hhandler ltac:(
+              inversion Hhandler; subst; simpl in Hopened;
+              destruct Hopened as [Hopened | [Hlog | []]];
+              [inversion Hopened; reflexivity|discriminate]).
             inversion Hhandler; subst; simpl in Hopened.
             destruct Hopened as
               [Hopened | [Hfinalized | [Hlog | [Hcompleted | []]]]].
@@ -87702,6 +87894,10 @@ Section McpLivenessProofs.
              validators sign_fallback_entry sign_commit_entries
              valid_commit_vote valid_fast_commit_certificate retained
              (open_slot_and_skip_lower opened st_before)).
+        all: expose_finalization_recovery Hhandler_open ltac:(
+          inversion Hhandler_open; subst; clear Hhandler_open;
+          eapply mcp_open_slot_and_skip_lower_completed_slot_not_skipped;
+          eassumption).
         all: inversion Hhandler_open; subst; clear Hhandler_open.
         all:
           eapply mcp_open_slot_and_skip_lower_completed_slot_not_skipped;
@@ -87744,6 +87940,15 @@ Section McpLivenessProofs.
                valid_commit_vote valid_fast_commit_certificate retained
                (open_slot_and_skip_lower opened st_before)).
           {
+            unfold finalize_retained_certificate in Hhandler_open.
+            lazymatch type of Hhandler_open with
+            | context [recover_proposals ?s0 ?entries ?chunks ?shares] =>
+                destruct (recover_proposals s0 entries chunks shares)
+                  as [recovered|] eqn:Hrecovered
+            end.
+            2: { inversion Hhandler_open; subst; clear Hhandler_open.
+              eapply mcp_open_slot_and_skip_lower_preserves_selected_finalized_vector.
+              exact Hselected. }
             inversion Hhandler_open; subst; clear Hhandler_open.
             simpl.
             rewrite decidable.bool_decide_eq_false_2.
@@ -87756,7 +87961,7 @@ Section McpLivenessProofs.
               pose proof
                 (mcp_liveness_ready_finalization_certificate_for_slot
                    Hretained) as Hretained_slot.
-              rewrite Hrecover_slot, Hretained_slot.
+              rewrite (Hrecover_slot _ _ _ _ _ Hrecovered), Hretained_slot.
               lia.
             }
           }
@@ -89920,6 +90125,11 @@ Section McpLivenessProofs.
              valid_commit_vote valid_fast_commit_certificate retained
              (open_slot_and_skip_lower opened st_before)).
         {
+          expose_finalization_recovery Hhandler ltac:(
+            inversion Hhandler; subst; clear Hhandler;
+            simpl in Hcompleted_output;
+            destruct Hcompleted_output as [Hopened | [Hlog | []]];
+            discriminate).
           inversion Hhandler; subst; clear Hhandler.
           simpl in Hcompleted_output.
           destruct Hcompleted_output as
@@ -90111,6 +90321,9 @@ Section McpLivenessProofs.
                valid_commit_vote valid_fast_commit_certificate retained
                (open_slot_and_skip_lower s st)).
           {
+            expose_finalization_recovery Hhandler ltac:(
+              inversion Hhandler; subst; clear Hhandler;
+              simpl; right; left; reflexivity).
             inversion Hhandler; subst; clear Hhandler.
             simpl.
             right.
@@ -90193,6 +90406,12 @@ Section McpLivenessProofs.
     }
     unfold finalize_retained_certificate, emit_finalization_outputs.
     intros Hhandler Hlog Hnew Hold.
+    lazymatch type of Hhandler with
+    | context [recover_proposals ?s0 ?entries ?chunks ?shares] =>
+        destruct (recover_proposals s0 entries chunks shares)
+    end.
+    2: { inversion Hhandler; subst; clear Hhandler.
+      rewrite Hlog in Hnew. contradiction. }
     inversion Hhandler; subst; clear Hhandler.
     rewrite update_slot_state_preserves_log.
     simpl.
@@ -90240,6 +90459,11 @@ Section McpLivenessProofs.
     }
     unfold finalize_retained_certificate, emit_finalization_outputs.
     intros Hhandler Hnew Hold.
+    lazymatch type of Hhandler with
+    | context [recover_proposals ?s0 ?entries ?chunks ?shares] =>
+        destruct (recover_proposals s0 entries chunks shares)
+    end.
+    2: { inversion Hhandler; subst; contradiction. }
     inversion Hhandler; subst; clear Hhandler.
     rewrite update_slot_state_preserves_log.
     simpl.
@@ -94445,6 +94669,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     @honest_node Validator node_is_honest v ->
@@ -94502,7 +94727,7 @@ Section McpLivenessProofs.
         fallback_vote_seen expected
           (mss_fallback_votes slot_state_after_fallback) = true.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hin Hhonest_v Helig Hopen_in Hinput
+    intros Hexec Henv Hrecover_implementation Hcausal Hin Hhonest_v Helig Hopen_in Hinput
       Hopened Hmvba_in Htimer Htr_timer Hprefix_timer Hstep_timer
       Hsuffix_timer Hstate_timer Hmvba_global Hmvba_local Hmvba_time
       Hvote_step Hfallback_step Hnot_completed_deadline Hnot_invoked
@@ -94693,6 +94918,7 @@ Section McpLivenessProofs.
         {
           exact Henv.
         }
+    { exact Hrecover_implementation. }
         {
           exact Hin.
         }
@@ -94726,6 +94952,7 @@ Section McpLivenessProofs.
         {
           exact Henv.
         }
+    { exact Hrecover_implementation. }
         {
           exact Hin.
         }
@@ -94772,6 +94999,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -94790,7 +95018,7 @@ Section McpLivenessProofs.
       tr (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
       participant s.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hin Helig
+    intros Hexec Henv Hrecover_implementation Hcausal Hin Helig
       Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hparticipant_honest Hparticipant.
     destruct Hparticipant as [Hopened_cutoff
@@ -95130,6 +95358,7 @@ Section McpLivenessProofs.
           {
             exact Henv.
           }
+    { exact Hrecover_implementation. }
           {
             exact Hin.
           }
@@ -95163,6 +95392,7 @@ Section McpLivenessProofs.
           {
             exact Henv.
           }
+    { exact Hrecover_implementation. }
           {
             exact Hin.
           }
@@ -95305,6 +95535,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest sender ->
@@ -95319,7 +95550,7 @@ Section McpLivenessProofs.
         tr (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
         sender (slot_number s).
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Helig Hsender_honest Hreceiver_honest
+    intros Hexec Henv Hrecover_implementation Hin Helig Hsender_honest Hreceiver_honest
       Hreceiver_in Hreceiver_unresolved Hsender_completed.
     destruct
       (mcp_liveness_conductor_opens_watched_slots
@@ -95416,6 +95647,7 @@ Section McpLivenessProofs.
     {
       exact Henv.
     }
+    { exact Hrecover_implementation. }
     {
       exact Hin.
     }
@@ -95468,6 +95700,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -95482,7 +95715,7 @@ Section McpLivenessProofs.
       tr (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
       participant s.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Helig Hreceiver_honest Hreceiver_in
+    intros Hexec Henv Hrecover_implementation Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hparticipant_honest.
     unfold mcp_mvba_participating_by_time.
     split.
@@ -95523,6 +95756,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -95536,7 +95770,7 @@ Section McpLivenessProofs.
     mcp_mvba_all_participating_honest_proposed_by_time
       tr (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s) s.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
+    intros Hexec Henv Hrecover_implementation Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved participant Hparticipant_honest Hparticipating.
     eapply
       (mcp_liveness_participant_proposes_by_cutoff
@@ -95559,6 +95793,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -95578,7 +95813,7 @@ Section McpLivenessProofs.
            conductor_open_lag timer_lag mvba_latency s)
         s mb.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
+    intros Hexec Henv Hrecover_implementation Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved.
     assert
       (Hreceiver_participates :
@@ -95659,6 +95894,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest sender ->
@@ -95674,7 +95910,7 @@ Section McpLivenessProofs.
         receiver (slot_number s) ->
     ~ mcp_slot_completed_by_time tr bound sender (slot_number s).
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Helig Hsender_honest Hreceiver_honest
+    intros Hexec Henv Hrecover_implementation Hin Helig Hsender_honest Hreceiver_honest
       Hreceiver_in Hbound_delivery Hreceiver_unresolved Hsender_completed.
     destruct
       (mcp_liveness_conductor_opens_watched_slots
@@ -95797,6 +96033,7 @@ Section McpLivenessProofs.
     {
       exact Henv.
     }
+    { exact Hrecover_implementation. }
     {
       exact Hin.
     }
@@ -96751,6 +96988,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_mvba_fallback_chunk_causality_for_slot
       GST network_delta
       (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
@@ -96813,7 +97051,7 @@ Section McpLivenessProofs.
           chunk_matches_entry_for_recipient entry sender chunk = true /\
           tp_sent_at chunk_packet = te_time ev.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hchunk_causality Hin Helig Hreceiver_honest Hreceiver_in
+    intros Hexec Henv Hrecover_implementation Hchunk_causality Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hsender_honest Hdst Hproposed Hvalid_mb Hslot_mb
       Hvalid_cert Hdecision.
     destruct Hdecision as [ev [Hev_in [Hev_lower [Hev_upper Hdecision]]]].
@@ -97709,20 +97947,6 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_emit_commit_outputs_preserves_fallback_commit_vote
-      (target commit_slot : SlotT) (mb : MetaBlockT)
-      (st st' : McpLocalStateT) (outs : list McpOutputT)
-      (vote : FallbackCommitVoteRecordT) :
-    emit_commit_outputs recover_proposals fast_certificate_shares commit_slot mb st = (outs, st') ->
-    mcp_liveness_fallback_commit_vote_present target vote st ->
-    mcp_liveness_fallback_commit_vote_present target vote st'.
-  Proof.
-    intros Hemit Hpresent.
-    unfold mcp_liveness_fallback_commit_vote_present in *.
-    rewrite (mcp_liveness_emit_commit_outputs_get_slot_state target Hemit).
-    exact Hpresent.
-  Qed.
-
   Lemma
     mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote
       (target : SlotT) (cert : RetainedFinalizationCertificate)
@@ -97736,12 +97960,15 @@ Section McpLivenessProofs.
   Proof.
     intros Hfinalize Hpresent.
     unfold finalize_retained_certificate in Hfinalize.
+    lazymatch type of Hfinalize with
+    | context [recover_proposals ?s0 ?entries ?chunks ?shares] =>
+        destruct (recover_proposals s0 entries chunks shares) as [recovered|]
+    end.
+    2: { inversion Hfinalize; subst. exact Hpresent. }
     destruct
       (emit_finalization_outputs
          (retained_finalization_slot cert)
-         (recover_proposals fast_certificate_shares
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert))
+         recovered
          st) as [finalization_outputs finalization_state]
       eqn:Hemit.
     inversion Hfinalize; subst; clear Hfinalize.
@@ -98884,6 +99111,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
       GST network_delta
@@ -98923,7 +99151,7 @@ Section McpLivenessProofs.
         mcp_liveness_observation_deadline
           network_delta phase_gap conductor_open_lag mvba_latency s.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hchunk_causality Hin Helig
+    intros Hexec Henv Hrecover_implementation Hcausal Hchunk_causality Hin Helig
       Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hsender_honest Hcommon.
     destruct Hcommon as [Hvalid_mb [Hslot_mb [Hcallbacks _Hagreement]]].
@@ -98957,7 +99185,7 @@ Section McpLivenessProofs.
       (mcp_liveness_mvba_callback_broadcasts_fallback_commit_vote
          (s:=s) (receiver:=receiver) (sender:=sender) receiver
          (mb:=mb) (cert:=cert)
-         Hexec Henv Hchunk_causality Hin Helig
+         Hexec Henv Hrecover_implementation Hchunk_causality Hin Helig
          Hreceiver_honest Hreceiver_in
          Hreceiver_unresolved Hsender_honest Hreceiver_in Hproposed
          Hvalid_mb Hslot_mb Hvalid_cert Hdecision)
@@ -99085,6 +99313,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
       GST network_delta
@@ -99126,7 +99355,7 @@ Section McpLivenessProofs.
         mcp_liveness_observation_deadline
           network_delta phase_gap conductor_open_lag mvba_latency s.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hchunk_causality Hin Helig
+    intros Hexec Henv Hrecover_implementation Hcausal Hchunk_causality Hin Helig
       Hreceiver_honest Hreceiver_in Hreceiver_unresolved Hsender_honest
       Hevidence Hroot Hcommon.
     destruct Hcommon as [Hvalid_mb [Hslot_mb [Hcallbacks _Hagreement]]].
@@ -99160,7 +99389,7 @@ Section McpLivenessProofs.
       (mcp_liveness_mvba_callback_broadcasts_fallback_commit_vote
          (s:=s) (receiver:=receiver) (sender:=sender) receiver
          (mb:=mb) (cert:=cert)
-         Hexec Henv Hchunk_causality Hin Helig
+         Hexec Henv Hrecover_implementation Hchunk_causality Hin Helig
          Hreceiver_honest Hreceiver_in
          Hreceiver_unresolved Hsender_honest Hreceiver_in Hproposed
          Hvalid_mb Hslot_mb Hvalid_cert Hdecision)
@@ -99310,6 +99539,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
       GST network_delta
@@ -99352,7 +99582,7 @@ Section McpLivenessProofs.
           mcp_liveness_observation_deadline
             network_delta phase_gap conductor_open_lag mvba_latency s.
   Proof using Type EqDecision1 fast_metablock_assignment_usable.
-    intros Hexec Henv Hcausal Hchunk_causality Hin Helig
+    intros Hexec Henv Hrecover_implementation Hcausal Hchunk_causality Hin Helig
       Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hcommon.
     set (honest_validators := List.filter node_is_honest validators).
@@ -99381,7 +99611,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_common_decision_vote_delivered
          (s:=s) (receiver:=receiver) (sender:=sender) (mb:=mb)
-         Hexec Henv Hcausal Hchunk_causality Hin Helig
+         Hexec Henv Hrecover_implementation Hcausal Hchunk_causality Hin Helig
          Hreceiver_honest Hreceiver_in
          Hreceiver_unresolved Hsender_honest Hcommon)
       as [p [deliver_ev [outputs [new_packets Hdelivery]]]].
@@ -99848,13 +100078,18 @@ Section McpLivenessProofs.
     retained_finalization_recovery_ready
       validators sign_fallback_entry sign_commit_entries
       valid_commit_vote valid_fast_commit_certificate retained st = true ->
+    mcp_local_chunks_valid st ->
+    (forall selected,
+      In selected (mls_finalization_certificates st) ->
+      retained_finalization_slot selected = s ->
+      mcp_certificate_recovery_complete selected) ->
     continue_after_chunk_progress
       validators decrypt_share recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       me s ([], st, []) = (outs, st', sent) ->
     In (MOutputCompleted (slot_number s)) outs.
   Proof using Type validators_nodup.
-    intros Hactive Hin Hslot Hready Hhandler.
+    intros Hactive Hin Hslot Hready Hchunks_valid Hrecover Hhandler.
     unfold continue_after_chunk_progress in Hhandler.
     destruct
       (try_emit_pending_fallback_commit
@@ -99917,6 +100152,25 @@ Section McpLivenessProofs.
          valid_commit_vote valid_fast_commit_certificate
          s pending_st (mls_finalization_certificates pending_st)
          Hselected) as [Hselected_slot Hselected_ready].
+    assert (Hselected_in : In selected (mls_finalization_certificates st)).
+    { pose proof (@mcp_ready_finalization_certificate_in s pending_st
+        (mls_finalization_certificates pending_st) selected Hselected) as Hin_selected.
+      exact Hin_selected. }
+    assert (Hselected_recovery : exists vector,
+      recover_proposals (retained_finalization_slot selected)
+        (retained_finalization_entries selected)
+        (mss_chunks (get_slot_state (retained_finalization_slot selected) pending_st))
+        (retained_finalization_shares fast_certificate_shares selected) = Some vector).
+    { unfold retained_finalization_recovery_ready in Hselected_ready.
+      apply Bool.andb_true_iff in Hselected_ready as [Hvalid Hquorums].
+      apply (Hrecover selected Hselected_in Hselected_slot).
+      { exact Hvalid. }
+      { rewrite Hselected_slot. subst pending_st.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        rewrite (mcp_liveness_try_emit_pending_preserves_chunks
+          me s (get_slot_state s st) Hpending).
+        exact (proj1 (Hchunks_valid s)). }
+      { exact Hquorums. } }
     unfold retry_retained_finalization in Hhandler.
     rewrite Hnot_finalized, Hnot_skipped, Hselected, Hselected_ready in Hhandler.
     destruct
@@ -99925,7 +100179,8 @@ Section McpLivenessProofs.
       as [[final_outputs final_state] final_sent] eqn:Hfinalize.
     inversion Hhandler; subst outs st' sent; clear Hhandler.
     pose proof
-      (mcp_liveness_finalize_retained_certificate_outputs_completed Hfinalize)
+      (mcp_liveness_finalize_retained_certificate_outputs_completed
+        Hfinalize Hselected_recovery)
       as Hcompleted.
     rewrite Hselected_slot in Hcompleted.
     exact Hcompleted.
@@ -99960,6 +100215,11 @@ Section McpLivenessProofs.
           sign_fallback_entry sign_commit_entries valid_commit_vote
           (fallback_commit_vote_slot incoming)
           (fallback_commit_vote_entries incoming) vote = true) ->
+    mcp_local_chunks_valid st ->
+    (forall selected,
+      In selected (mls_finalization_certificates st') ->
+      retained_finalization_slot selected = fallback_commit_vote_slot incoming ->
+      mcp_certificate_recovery_complete selected) ->
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _ _ _ _
@@ -99975,7 +100235,8 @@ Section McpLivenessProofs.
     In (MOutputCompleted (slot_number (fallback_commit_vote_slot incoming)))
       outs.
   Proof using Type validators_nodup.
-    intros Hmember Hvalid Hactive Hchunks Hquorum Havailable Hhandler.
+    intros Hmember Hvalid Hactive Hchunks Hquorum Havailable
+      Hchunks_valid Hrecover Hhandler.
     set
       (slot_state :=
          record_fallback_commit_vote incoming
@@ -100017,6 +100278,16 @@ Section McpLivenessProofs.
     }
     rewrite Hcert in Hhandler.
     rewrite Hcert_valid in Hhandler.
+    pose proof
+      (mcp_liveness_process_retained_preserves_retained_certificates
+        (RetainedFallbackCommitCertificate
+          (fallback_commit_vote_slot incoming)
+          (fallback_commit_vote_entries incoming) cert)
+        (remember_finalization_certificate
+          (RetainedFallbackCommitCertificate
+            (fallback_commit_vote_slot incoming)
+            (fallback_commit_vote_entries incoming) cert) st0) Hhandler)
+      as Hcache.
     unfold process_retained_finalization_certificate in Hhandler.
     assert
       (Hready :
@@ -100057,6 +100328,27 @@ Section McpLivenessProofs.
     eapply
       mcp_liveness_finalize_retained_certificate_outputs_completed
       in Hhandler.
+    2: {
+      apply (Hrecover (RetainedFallbackCommitCertificate
+        (fallback_commit_vote_slot incoming)
+        (fallback_commit_vote_entries incoming) cert)).
+      { rewrite Hcache. simpl. left. reflexivity. }
+      { reflexivity. }
+      { exact Hcert_valid. }
+      { change (forallb valid_chunk_message
+          (mss_chunks (get_slot_state (fallback_commit_vote_slot incoming) st0)) = true).
+        subst st0 slot_state.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        rewrite mcp_liveness_record_fallback_commit_vote_preserves_chunks.
+        exact (proj1 (Hchunks_valid (fallback_commit_vote_slot incoming))). }
+      { change (entries_chunk_quorums_reached validators
+          (fallback_commit_vote_entries incoming)
+          (mss_chunks (get_slot_state (fallback_commit_vote_slot incoming) st0)) = true).
+        subst st0 slot_state.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        rewrite mcp_liveness_record_fallback_commit_vote_preserves_chunks.
+        exact Hchunks. }
+    }
     simpl in Hhandler.
     exact Hhandler.
   Qed.
@@ -100261,6 +100553,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_recovery_implementation_for_slot net s ->
     mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_mvba_fallback_chunk_causality_for_slot
       GST network_delta
@@ -100290,7 +100583,7 @@ Section McpLivenessProofs.
       receiver (slot_number s).
   Proof using Type EqDecision1 fast_metablock_assignment_usable
     validators_nodup.
-    intros Hexec Henv Hcausal Hchunk_causality Hin Helig
+    intros Hexec Henv Hrecover_implementation Hcausal Hchunk_causality Hin Helig
       Hreceiver_honest Hreceiver_in
       Hrecovery_chunks Hcommon.
     set
@@ -100309,7 +100602,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_common_decision_delivery_witnesses
          (s:=s) (receiver:=receiver) (mb:=mb)
-         Hexec Henv Hcausal Hchunk_causality Hin Helig
+         Hexec Henv Hrecover_implementation Hcausal Hchunk_causality Hin Helig
          Hreceiver_honest Hreceiver_in
          Hnot_completed Hcommon)
       as [vote_events [Hvote_witness [Hvote_source Hvote_time]]].
@@ -100978,12 +101271,31 @@ Section McpLivenessProofs.
           eapply
             (mcp_liveness_continue_with_ready_retained_certificate_completes
                (s:=s) (st':=st_after) (outs:=outputs) (sent:=sent)
-               receiver recorded_st
+               receiver
                (RetainedFallbackCommitCertificate s entries cert)).
           { exact Hactive_recorded. }
           { exact Hcert_recorded. }
           { reflexivity. }
           { exact Hready_recorded. }
+          {
+            destruct (mcp_liveness_initialized_honest_local_chunks_valid
+              (tr:=pre) (net:=net_before) (v:=receiver) Hprefix Hreceiver_honest)
+              as [st_valid [Hstate_valid Hvalid]].
+            rewrite Hcurrent_state in Hstate_valid.
+            inversion Hstate_valid; subst st_valid.
+            subst recorded_st.
+            eapply mcp_liveness_put_slot_state_preserves_local_chunks_valid.
+            { exact Hvalid. }
+            apply mcp_liveness_record_chunk_preserves_chunks_valid;
+              [exact Hchunk_valid|apply Hvalid].
+          }
+          {
+            intros selected Hselected Hselected_slot.
+            eapply mcp_recovery_implementation_before_suffix;
+              [exact Hrecover_implementation| |exact Hcurrent_state|
+               exact Hselected|exact Hselected_slot].
+            econstructor; [exact Hstep|exact Hsuffix].
+          }
           { exact Hhandler. }
         }
         exists latest.
@@ -101141,12 +101453,26 @@ Section McpLivenessProofs.
           eapply
             (mcp_liveness_continue_with_ready_retained_certificate_completes
                (s:=s) (st':=st_after) (outs:=outputs) (sent:=sent)
-               receiver st_before
+               receiver
                (RetainedFallbackCommitCertificate s entries cert)).
           { exact Hactive. }
           { exact Hcert_before. }
           { reflexivity. }
           { exact Hready_before. }
+          {
+            destruct (mcp_liveness_initialized_honest_local_chunks_valid
+              (tr:=pre) (net:=net_before) (v:=receiver) Hprefix Hreceiver_honest)
+              as [st_valid [Hstate_valid Hvalid]].
+            rewrite Hcurrent_state in Hstate_valid.
+            inversion Hstate_valid; subst st_valid. exact Hvalid.
+          }
+          {
+            intros selected Hselected Hselected_slot.
+            eapply mcp_recovery_implementation_before_suffix;
+              [exact Hrecover_implementation| |exact Hcurrent_state|
+               exact Hselected|exact Hselected_slot].
+            econstructor; [exact Hstep|exact Hsuffix].
+          }
           { exact Hhandler. }
         }
         exists latest.
@@ -101592,11 +101918,25 @@ Section McpLivenessProofs.
            (local_clock receiver (te_time latest)) receiver latest_sender
            (mcp_liveness_fallback_commit_vote_for
               s (metablock_entries mb) latest_sender)
-           st_before (st':=st_after)
+           (st:=st_before) (st':=st_after)
            (outs:=outputs) (sent:=sent));
         eauto.
       {
         exact (mcp_liveness_honest_quorum Henv).
+      }
+      {
+        destruct (mcp_liveness_initialized_honest_local_chunks_valid
+          (tr:=pre) (net:=net_before) (v:=receiver) Hprefix Hreceiver_honest)
+          as [st_valid [Hstate_valid Hvalid]].
+        rewrite <- Hpacket_dst, Hstate_before in Hstate_valid.
+        inversion Hstate_valid; subst st_valid. exact Hvalid.
+      }
+      {
+        intros selected Hselected Hselected_slot.
+        eapply mcp_recovery_implementation_before_suffix;
+          [exact Hrecover_implementation|exact Hsuffix| |
+           exact Hselected|exact Hselected_slot].
+        rewrite <- Hpacket_dst. exact Hstate_after.
       }
     }
     exists latest.
@@ -102702,6 +103042,8 @@ Section McpLivenessProofs.
              (open_slot_and_skip_lower opened st)).
         all:
           intros Hhandler _Hcompleted;
+          expose_finalization_recovery Hhandler ltac:(
+            inversion Hhandler; subst; simpl; left; reflexivity);
           inversion Hhandler; subst;
           simpl;
           left;
@@ -102789,13 +103131,22 @@ Section McpLivenessProofs.
             discriminate.
         }
         unfold finalize_retained_certificate in Hhandler.
+        lazymatch type of Hhandler with
+        | context [recover_proposals ?s0 ?entries ?chunks ?shares] =>
+          destruct (recover_proposals s0 entries chunks shares)
+            as [recovered|] eqn:Hrecovered
+        end.
+        2: {
+          inversion Hhandler; subst; simpl in Hcompleted.
+          destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+            discriminate.
+        }
+        pose proof (Hrecover_slot _ _ _ _ _ Hrecovered) as Hrecovered_slot.
         destruct
           (@emit_finalization_outputs
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              (retained_finalization_slot retained)
-             (recover_proposals fast_certificate_shares
-                (retained_finalization_slot retained)
-                (retained_finalization_entries retained))
+             recovered
              opened_state)
           as [finalization_outputs finalization_state]
           eqn:Hfinalization.
@@ -102812,10 +103163,7 @@ Section McpLivenessProofs.
           try discriminate.
         inversion Hcompleted; subst slot_no; clear Hcompleted.
         rewrite Hretained_slot in *.
-        set
-          (pv :=
-             recover_proposals fast_certificate_shares
-               opened (retained_finalization_entries retained)).
+        set (pv := recovered).
         set
           (log :=
              flush_completed_log
@@ -102827,7 +103175,7 @@ Section McpLivenessProofs.
         repeat split.
         {
           subst pv.
-          rewrite Hrecover_slot.
+          rewrite Hrecovered_slot.
           reflexivity.
         }
         {
@@ -102911,7 +103259,7 @@ Section McpLivenessProofs.
           }
           {
             subst pv.
-            rewrite Hrecover_slot.
+            rewrite Hrecovered_slot.
             reflexivity.
           }
           {
@@ -102922,7 +103270,7 @@ Section McpLivenessProofs.
             }
             {
               subst pv.
-              rewrite Hrecover_slot.
+              rewrite Hrecovered_slot.
               reflexivity.
             }
           }
@@ -104091,6 +104439,8 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    (forall s, In s watched_slots ->
+      mcp_recovery_implementation_for_slot net s) ->
     (forall s,
       In s watched_slots ->
       mcp_fast_block_honest_vote_causality_for_slot tr s) ->
@@ -104101,7 +104451,7 @@ Section McpLivenessProofs.
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1 fast_metablock_assignment_usable
     validators_all validators_nodup.
-    intros Hexec Henv Hcausal Hrecovery.
+    intros Hexec Henv Hrecover_implementation Hcausal Hrecovery.
     eapply mcp_liveness_property_from_completed_watched_slots_by_deadline.
     {
       exact Hexec.
@@ -104123,7 +104473,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_common_mvba_decision_by_callback_deadline
          (s:=s) (receiver:=v)
-         Hexec Henv (Hcausal s Hin) Hin Helig Hhonest (validators_all v)
+         Hexec Henv (Hrecover_implementation s Hin) (Hcausal s Hin) Hin Helig Hhonest (validators_all v)
          Hnot_completed)
       as [mb Hcommon].
     destruct (Hrecovery s v mb Hin Helig Hhonest Hcommon)
@@ -104143,6 +104493,8 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    (forall s, In s watched_slots ->
+      mcp_recovery_implementation_for_slot net s) ->
     mcp_fast_block_honest_vote_causality tr ->
     mcp_liveness_recovery_causality
       GST ell conductor_open_lag timer_lag mvba_latency
@@ -104151,7 +104503,7 @@ Section McpLivenessProofs.
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1 fast_metablock_assignment_usable
     validators_all validators_nodup.
-    intros Hexec Henv Hcausal Hrecovery.
+    intros Hexec Henv Hrecover_implementation Hcausal Hrecovery.
     eapply mcp_liveness_property_from_watched_fast_block_causality.
     {
       exact Hexec.
@@ -104159,6 +104511,7 @@ Section McpLivenessProofs.
     {
       exact Henv.
     }
+    { exact Hrecover_implementation. }
     {
       intros s _Hin.
       eapply mcp_fast_block_honest_vote_causality_for_slot_from_global.
@@ -104176,6 +104529,8 @@ Section McpLivenessProofs.
       McpLivenessEnvironment
         slot_at GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots tr net ->
+      (forall s, In s watched_slots ->
+        mcp_recovery_implementation_for_slot net s) /\
       mcp_fast_block_honest_vote_causality tr /\
       mcp_liveness_recovery_causality
         GST ell conductor_open_lag timer_lag mvba_latency
@@ -104212,7 +104567,8 @@ Section McpLivenessProofs.
     }
     all: destruct (Hcausality GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net Hexec Henv)
-      as [Hfast Hrecovery].
+      as [Himplementation [Hfast Hrecovery]].
+    { exact Himplementation. }
     { exact Hfast. }
     { exact Hrecovery. }
   Qed.
