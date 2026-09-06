@@ -47186,4 +47186,185 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+  (** External validity checks the slot and proposer of every entry, in the
+      public proposer order. This structural fact is needed by executable
+      recovery independently of certificate agreement. *)
+  Lemma cadence_valid_mvba_entries_shape (mb : MetaBlockT) :
+    cadence_valid_mvba_input mb = true ->
+    List.map entry_proposer (metablock_entries mb) =
+      slot_proposers (metablock_slot mb) /\
+    Forall (fun entry => entry_slot entry = metablock_slot mb)
+      (metablock_entries mb).
+  Proof.
+    unfold cadence_valid_mvba_input, concrete_valid_mvba_input.
+    assert (Hfinish : forall check,
+      (forall proposer evidence,
+        check proposer evidence = true ->
+        entry_slot (evidence_entry evidence) = metablock_slot mb /\
+        entry_proposer (evidence_entry evidence) = proposer) ->
+      evidence_covers_slot_proposers (metablock_slot mb)
+        (metablock_evidence mb) = true ->
+      forallb (fun item => check (fst item) (snd item))
+        (metablock_evidence mb) = true ->
+      List.map entry_proposer (metablock_entries mb) =
+        slot_proposers (metablock_slot mb) /\
+      Forall (fun entry => entry_slot entry = metablock_slot mb)
+        (metablock_entries mb)).
+    { intros check Hcheck Hcover Hitems.
+      unfold evidence_covers_slot_proposers in Hcover.
+      apply bool_decide_eq_true_1 in Hcover.
+      unfold metablock_entries. split.
+      { rewrite List.map_map, <- Hcover. apply List.map_ext_in.
+        intros [proposer evidence] Hin. cbn.
+        apply List.forallb_forall with (x:=(proposer, evidence)) in Hitems;
+          [|exact Hin].
+        exact (proj2 (Hcheck proposer evidence Hitems)). }
+      { apply Forall_forall. intros entry Hin.
+        apply List.in_map_iff in Hin as [[proposer evidence] [<- Hin]].
+        apply List.forallb_forall with (x:=(proposer, evidence)) in Hitems;
+          [|exact Hin].
+        exact (proj1 (Hcheck proposer evidence Hitems)). } }
+    destruct (metablock_fallback_certificate mb).
+    { unfold all_fallback_evidence_valid. rewrite !andb_true_iff.
+      intros [[Hcover Hitems] _]. eapply Hfinish; [|exact Hcover|exact Hitems].
+      intros proposer evidence Hvalid. destruct evidence;
+        cbn [fallback_evidence_valid evidence_entry] in *;
+        try discriminate.
+      all: repeat match goal with
+        | H : _ && _ = true |- _ => apply andb_true_iff in H as [? ?]
+        | H : bool_decide _ = true |- _ => apply bool_decide_eq_true_1 in H
+        end; intuition. }
+    { unfold all_fast_evidence_valid. rewrite andb_true_iff.
+      intros [Hcover Hitems]. eapply Hfinish; [|exact Hcover|exact Hitems].
+      intros proposer evidence Hvalid. destruct evidence;
+        cbn [fast_evidence_valid evidence_entry] in *; try discriminate.
+      apply andb_true_iff in Hvalid as [Hshape _].
+      apply bool_decide_eq_true_1 in Hshape. exact Hshape. }
+  Qed.
+
+  (** An authenticated commit quorum contains an honest signature. Its actual
+      handler origin supplies a validated meta-block; validity of an arbitrary
+      mathematical list of signatures alone would not justify this step. *)
+  Lemma cadence_observed_commit_quorum_entries_shape
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (t : GlobalTime) (s : SlotT) (entries : list EntryT)
+      (authentication : list (Validator * Sig)) :
+    initialized_timed_execution tr net ->
+    (forall v, registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\ payload = payload') ->
+    (forall byz, List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_commit_authentication_quorum tr t s entries authentication ->
+    List.map entry_proposer entries = slot_proposers s /\
+    Forall (fun entry => entry_slot entry = s) entries.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbound Hquorum.
+    destruct (cadence_commit_authentication_quorum_honest_origin
+      Hregistered Hbinding Hbound Hquorum)
+      as [voter [signature [_ [Hhonest Horigin]]]].
+    destruct (cadence_honest_commit_signature_origin_cases Horigin)
+      as [[ev [packet [vote [Hev [Htime [Hpacket [Hsender
+        [Hbody [Hvoter [Hslot [Hentries Hsignature]]]]]]]]]]]
+        |[ev [packet [vote [Hev [Htime [Hpacket [Hsender
+        [Hbody [Hvoter [Hslot [Hentries Hsignature]]]]]]]]]]]].
+    { assert (Hsender_honest : node_is_honest (tp_sender packet) = true)
+        by (rewrite Hsender; exact Hhonest).
+      destruct (cadence_initialized_honest_fast_share_release_causal
+        ev packet Hexec Hsender_honest Hev Hpacket Hbody)
+        as [mb [fast_packet [Hvalid [Hmb_slot [Hmb_entries _]]]]].
+      assert (Hmvba : cadence_valid_mvba_input mb = true).
+      { unfold cadence_valid_fast_metablock, concrete_valid_fast_metablock
+          in Hvalid.
+        unfold cadence_valid_mvba_input, concrete_valid_mvba_input.
+        destruct (metablock_fallback_certificate mb); [discriminate|exact Hvalid]. }
+      pose proof (cadence_valid_mvba_entries_shape mb Hmvba) as Hshape.
+      rewrite Hmb_slot, Hslot, <- Hmb_entries, Hentries in Hshape.
+      exact Hshape. }
+    { assert (Hsender_honest : node_is_honest (tp_sender packet) = true)
+        by (rewrite Hsender; exact Hhonest).
+      destruct (cadence_initialized_honest_fallback_share_release_causal
+        ev packet Hexec Hsender_honest Hev Hpacket Hbody)
+        as [decision_ev [now [slot [mb [cert [_ [_ [Hvalid
+          [_ [Hmb_slot [_ [Hvote_slot [Hmb_entries _]]]]]]]]]]]]].
+      pose proof (cadence_valid_mvba_entries_shape mb Hvalid) as Hshape.
+      rewrite Hmb_slot, <- Hvote_slot, Hslot, <- Hmb_entries, Hentries in Hshape.
+      exact Hshape. }
+  Qed.
+  (** Reuse the established per-handler signature invariants on any execution
+      prefix, while interpreting signature origins in the enclosing trace.
+      This also covers a certificate retained by a failed recovery attempt. *)
+  Lemma cadence_steps_preserve_signature_invariants
+      (tr prefix : list CadenceConcreteEventT) (t : GlobalTime)
+      (net net' : CadenceConcreteNetworkT) :
+    CadenceByzantineHandlerRelParametricity byzantine_handlers ->
+    timed_step_star net net' prefix ->
+    cadence_network_state_signatures_safe tr t net ->
+    cadence_network_retained_certificates_signatures_safe tr t net ->
+    cadence_network_packets_signatures_safe tr t net ->
+    (forall ev, In ev prefix -> cadence_event_sent_signatures_safe tr t ev) ->
+    (forall ev, In ev prefix ->
+      match te_kind ev with
+      | TimedEventInput _ inp _ _ _ =>
+          cadence_input_signatures_safe (cadence_concrete_signature_safe tr t) inp
+      | _ => True
+      end) ->
+    cadence_network_state_signatures_safe tr t net' /\
+    cadence_network_retained_certificates_signatures_safe tr t net' /\
+    cadence_network_packets_signatures_safe tr t net'.
+  Proof.
+    intros Hparametricity Hsteps. induction Hsteps as
+      [net | net1 net2 net3 ev rest Hstep Hsteps IH];
+      intros Hstate Hretained Hpackets Hsent Hinput.
+    { repeat split; assumption. }
+    pose proof (Hsent ev (or_introl eq_refl)) as Hsent_ev.
+    pose proof (Hinput ev (or_introl eq_refl)) as Hinput_ev.
+    eapply IH.
+    { eapply cadence_timed_step_preserves_network_state_signatures_safe;
+        eauto. }
+    { eapply cadence_timed_step_preserves_network_retained_signatures_safe;
+        eauto. }
+    { eapply cadence_timed_step_preserves_network_packets_signatures_safe;
+        eauto. }
+    { intros current Hin. apply Hsent. right. exact Hin. }
+    { intros current Hin. apply Hinput. right. exact Hin. }
+  Qed.
+
+  Lemma cadence_initialized_prefix_retained_signatures_safe
+      (tr prefix : list CadenceConcreteEventT) (t : GlobalTime)
+      (net : CadenceConcreteNetworkT) :
+    CadenceByzantineHandlerRelParametricity byzantine_handlers ->
+    initialized_timed_execution prefix net ->
+    (forall ev, In ev prefix -> cadence_event_sent_signatures_safe tr t ev) ->
+    (forall ev, In ev prefix ->
+      match te_kind ev with
+      | TimedEventInput _ inp _ _ _ =>
+          cadence_input_signatures_safe (cadence_concrete_signature_safe tr t) inp
+      | _ => True
+      end) ->
+    cadence_network_retained_certificates_signatures_safe tr t net.
+  Proof.
+    intros Hparametricity Hsteps Hsent Hinput.
+    assert (Hinitial_state : cadence_network_state_signatures_safe
+      tr t (@timed_init_network CadenceConcreteTimedParamsT)).
+    { intros v. cbn [timed_init_network].
+      apply cadence_initial_node_state_signatures_safe. exact Hparametricity. }
+    assert (Hinitial_retained : cadence_network_retained_certificates_signatures_safe
+      tr t (@timed_init_network CadenceConcreteTimedParamsT)).
+    { intros v. change (cadence_node_retained_certificates_signatures_safe tr t
+        (cadence_initial_node_state node_is_honest cadence_concrete_byzantine_init v)).
+      unfold cadence_initial_node_state. destruct (node_is_honest v).
+      { unfold cadence_node_retained_certificates_signatures_safe,
+          cadence_initial_local_state, cadence_local_retained_certificates_signatures_safe.
+        cbn [initial_mcp_local_state]. constructor. }
+      { exact I. } }
+    assert (Hinitial_packets : cadence_network_packets_signatures_safe
+      tr t (@timed_init_network CadenceConcreteTimedParamsT)).
+    { intros packet Hin. cbn [timed_init_network] in Hin. contradiction. }
+    exact (proj1 (proj2 (cadence_steps_preserve_signature_invariants
+      Hparametricity Hsteps Hinitial_state Hinitial_retained Hinitial_packets
+      Hsent Hinput))).
+  Qed.
 End CadenceConcreteSafety.
