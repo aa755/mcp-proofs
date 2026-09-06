@@ -4053,8 +4053,7 @@ Section McpCertifiedVectorProofs.
   Let ProposalVectorT : Type := ProposalVector Validator Payload.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
 
-  Variable recover_proposals :
-    SlotT -> list EntryT -> ProposalVectorT.
+  Variable recovered : SlotT -> list EntryT -> ProposalVectorT -> Prop.
   Variable valid_fast_commit_certificate :
     SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_mvba_certificate :
@@ -4063,15 +4062,18 @@ Section McpCertifiedVectorProofs.
   Inductive recovered_vector_certified : ProposalVectorT -> Prop :=
   | RecoveredVectorFast
       (s : SlotT) (entries : list EntryT) (cert : FastCommitCert)
+      (vector : ProposalVectorT)
       (certificate_valid :
-        valid_fast_commit_certificate s entries cert = true) :
-      recovered_vector_certified (recover_proposals s entries)
+        valid_fast_commit_certificate s entries cert = true)
+      (recovery_success : recovered s entries vector) :
+      recovered_vector_certified vector
   | RecoveredVectorMvba
       (mb : MetaBlockT) (cert : MvbaCert)
-      (certificate_valid : valid_mvba_certificate mb cert = true) :
-      recovered_vector_certified
-        (recover_proposals
-           (metablock_slot mb) (metablock_entries mb)).
+      (vector : ProposalVectorT)
+      (certificate_valid : valid_mvba_certificate mb cert = true)
+      (recovery_success :
+        recovered (metablock_slot mb) (metablock_entries mb) vector) :
+      recovered_vector_certified vector.
 
   Lemma recovered_vector_certified_same_slot_identical
       (fast_certificate_agreement :
@@ -4091,9 +4093,11 @@ Section McpCertifiedVectorProofs.
           valid_mvba_certificate mb mvba_cert = true ->
           metablock_slot mb = s ->
           entries = metablock_entries mb)
-      (recover_proposals_slot :
-        forall s entries,
-          pv_slot (recover_proposals s entries) = s)
+      (recovered_slot :
+        forall s entries vector, recovered s entries vector -> pv_slot vector = s)
+      (recovered_agreement :
+        forall s entries left right,
+          recovered s entries left -> recovered s entries right -> left = right)
       (left right : ProposalVectorT) :
     recovered_vector_certified left ->
     recovered_vector_certified right ->
@@ -4102,13 +4106,13 @@ Section McpCertifiedVectorProofs.
   Proof.
     intros Hleft Hright Hsame_slot.
     destruct Hleft as
-      [s_left entries_left cert_left Hfast_left
-      |mb_left cert_left Hmvba_left];
+      [s_left entries_left cert_left left Hfast_left Hrecovered_left
+      |mb_left cert_left left Hmvba_left Hrecovered_left];
       destruct Hright as
-      [s_right entries_right cert_right Hfast_right
-      |mb_right cert_right Hmvba_right];
-      simpl in Hsame_slot;
-      repeat rewrite recover_proposals_slot in Hsame_slot;
+      [s_right entries_right cert_right right Hfast_right Hrecovered_right
+      |mb_right cert_right right Hmvba_right Hrecovered_right];
+      rewrite (recovered_slot _ _ _ Hrecovered_left),
+        (recovered_slot _ _ _ Hrecovered_right) in Hsame_slot;
       try subst s_right.
     {
       pose proof
@@ -4117,7 +4121,8 @@ Section McpCertifiedVectorProofs.
            cert_left cert_right Hfast_left Hfast_right)
         as Hentries.
       subst entries_right.
-      apply proposal_vectors_identical_refl.
+      assert (left = right) by (eapply recovered_agreement; eauto).
+      subst right. apply proposal_vectors_identical_refl.
     }
     {
       pose proof
@@ -4125,9 +4130,9 @@ Section McpCertifiedVectorProofs.
            s_left entries_left cert_left mb_right cert_right
            Hfast_left Hmvba_right (eq_sym Hsame_slot))
         as Hentries.
-      rewrite <- Hsame_slot.
-      rewrite Hentries.
-      apply proposal_vectors_identical_refl.
+      rewrite Hsame_slot, Hentries in Hrecovered_left.
+      assert (left = right) by (eapply recovered_agreement; eauto).
+      subst right. apply proposal_vectors_identical_refl.
     }
     {
       pose proof
@@ -4135,8 +4140,9 @@ Section McpCertifiedVectorProofs.
            (metablock_slot mb_left) entries_right cert_right mb_left cert_left
            Hfast_right Hmvba_left eq_refl)
         as Hentries.
-      rewrite Hentries.
-      apply proposal_vectors_identical_refl.
+      rewrite Hentries in Hrecovered_right.
+      assert (left = right) by (eapply recovered_agreement; eauto).
+      subst right. apply proposal_vectors_identical_refl.
     }
     {
       pose proof
@@ -4144,9 +4150,9 @@ Section McpCertifiedVectorProofs.
            mb_left mb_right cert_left cert_right
            Hmvba_left Hmvba_right Hsame_slot)
         as Hentries.
-      rewrite Hentries.
-      rewrite Hsame_slot.
-      apply proposal_vectors_identical_refl.
+      rewrite Hentries, Hsame_slot in Hrecovered_left.
+      assert (left = right) by (eapply recovered_agreement; eauto).
+      subst right. apply proposal_vectors_identical_refl.
     }
   Qed.
 End McpCertifiedVectorProofs.
@@ -4162,8 +4168,7 @@ Section McpResolvedLogConsistencyProofs.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpLogT : Type := McpLog Validator Payload.
 
-  Variable recover_proposals :
-    SlotT -> list EntryT -> ProposalVectorT.
+  Variable recovered : SlotT -> list EntryT -> ProposalVectorT -> Prop.
   Variable valid_fast_commit_certificate :
     SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_mvba_certificate :
@@ -4201,9 +4206,11 @@ Section McpResolvedLogConsistencyProofs.
           valid_mvba_certificate mb mvba_cert = true ->
           metablock_slot mb = s ->
           entries = metablock_entries mb)
-      (recover_proposals_slot :
-        forall s entries,
-          pv_slot (recover_proposals s entries) = s)
+      (recovered_slot :
+        forall s entries vector, recovered s entries vector -> pv_slot vector = s)
+      (recovered_agreement :
+        forall s entries left right,
+          recovered s entries left -> recovered s entries right -> left = right)
       (previous : nat)
       (left right : McpLogT)
       (completed_left skipped_left completed_right skipped_right : list nat) :
@@ -4215,11 +4222,11 @@ Section McpResolvedLogConsistencyProofs.
     log_uses_slots slot_ok right ->
     log_vectors_satisfy
       (recovered_vector_certified
-         recover_proposals valid_fast_commit_certificate
+         recovered valid_fast_commit_certificate
          valid_mvba_certificate) left ->
     log_vectors_satisfy
       (recovered_vector_certified
-         recover_proposals valid_fast_commit_certificate
+         recovered valid_fast_commit_certificate
          valid_mvba_certificate) right ->
     completed_skipped_cross_conflict_free completed_left skipped_right ->
     completed_skipped_cross_conflict_free completed_right skipped_left ->
@@ -4387,9 +4394,11 @@ Section McpResolvedLogConsistencyProofs.
           valid_mvba_certificate mb mvba_cert = true ->
           metablock_slot mb = s ->
           entries = metablock_entries mb)
-      (recover_proposals_slot :
-        forall s entries,
-          pv_slot (recover_proposals s entries) = s)
+      (recovered_slot :
+        forall s entries vector, recovered s entries vector -> pv_slot vector = s)
+      (recovered_agreement :
+        forall s entries left right,
+          recovered s entries left -> recovered s entries right -> left = right)
       (left right : McpLogT)
       (completed_left skipped_left completed_right skipped_right : list nat) :
     log_slots_resolved left completed_left skipped_left ->
@@ -4400,11 +4409,11 @@ Section McpResolvedLogConsistencyProofs.
     log_uses_slots slot_ok right ->
     log_vectors_satisfy
       (recovered_vector_certified
-         recover_proposals valid_fast_commit_certificate
+         recovered valid_fast_commit_certificate
          valid_mvba_certificate) left ->
     log_vectors_satisfy
       (recovered_vector_certified
-         recover_proposals valid_fast_commit_certificate
+         recovered valid_fast_commit_certificate
          valid_mvba_certificate) right ->
     completed_skipped_cross_conflict_free completed_left skipped_right ->
     completed_skipped_cross_conflict_free completed_right skipped_left ->
@@ -7152,10 +7161,6 @@ Section McpInputHandlerProofs.
     list (Validator * Share) ->
     option ProposalVectorT.
   Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
-  Variable reference_recovery : SlotT -> list EntryT -> ProposalVectorT.
-  Hypothesis recover_proposals_sound : forall s entries chunks shares vector,
-    recover_proposals s entries chunks shares = Some vector ->
-    vector = reference_recovery s entries.
   Variable valid_fast_commit_certificate :
     SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_mvba_input : MetaBlockT -> bool.
@@ -7430,6 +7435,7 @@ Section McpInputHandlerProofs.
   Qed.
 
   Lemma honest_input_handler_mvba_decision_log_output_omits_recovered_vector_when_next_unresolved
+      (vector : ProposalVectorT)
       (me : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
@@ -7452,10 +7458,10 @@ Section McpInputHandlerProofs.
       (slot_number s :: mls_completed_slots st)
       (mls_skipped_slots st) = false ->
     ~ log_contains_vector
-        (reference_recovery s (metablock_entries mb)) (mls_log st) ->
+        vector (mls_log st) ->
     In (MOutputLog log) outs ->
     ~ log_contains_vector
-        (reference_recovery s (metablock_entries mb)) log.
+        vector log.
   Proof.
     intros Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
       Hnot_finalized Hunresolved Hnot_logged Hlog_output.
@@ -8677,8 +8683,9 @@ Section McpInputHandlerProofs.
 
   Lemma honest_input_handler_local_state_wf
       (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
-    (forall s entries,
-      proposal_vector_wf (reference_recovery s entries)) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      proposal_vector_wf vector) ->
     mcp_local_state_wf st ->
     let '(_, st', _) :=
       @honest_input_handler
@@ -8735,10 +8742,6 @@ Section McpInputHandlerProofs.
           {
             expose_finalization_recovery_goal ltac:(
               eapply open_slot_and_skip_lower_local_state_wf; eauto).
-            lazymatch goal with
-            | H : recover_proposals ?s ?entries ?chunks ?shares = Some ?vector |- _ =>
-                rewrite (recover_proposals_sound H)
-            end.
             pose proof
               (open_slot_and_skip_lower_local_state_wf
                  s (st:=st) Hwf)
@@ -8750,14 +8753,14 @@ Section McpInputHandlerProofs.
               intros pv Hin.
               destruct Hin as [Hin | Hin].
               { subst pv.
-                apply Hrecover. }
+                eapply Hrecover; eauto. }
               apply Hfinalized.
               exact Hin.
             }
             intros pv Hin.
             destruct Hin as [Hin | Hin].
             { subst pv.
-              apply Hrecover. }
+              eapply Hrecover; eauto. }
             apply Hfinalized.
             exact Hin.
           }
@@ -8787,8 +8790,9 @@ Section McpInputHandlerProofs.
   Lemma honest_input_handler_local_state_uses_slots
       (slot_ok : SlotT -> Prop)
       (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
-    (forall s entries,
-      pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     (forall mb cert,
       valid_mvba_certificate mb cert = true ->
       slot_ok (metablock_slot mb)) ->
@@ -8845,10 +8849,6 @@ Section McpInputHandlerProofs.
           {
             expose_finalization_recovery_goal ltac:(
               eapply open_slot_and_skip_lower_uses_slots; eauto).
-            lazymatch goal with
-            | H : recover_proposals ?s ?entries ?chunks ?shares = Some ?vector |- _ =>
-                rewrite (recover_proposals_sound H)
-            end.
             pose proof
               (open_slot_and_skip_lower_uses_slots
                  (slot_ok:=slot_ok) s (st:=st) Huses)
@@ -8859,7 +8859,8 @@ Section McpInputHandlerProofs.
             pose proof
               (Hrecover_slot
                  (retained_finalization_slot retained)
-                 (retained_finalization_entries retained)) as Hpv_slot.
+                 (retained_finalization_entries retained)
+                 _ _ _ Hrecovery) as Hpv_slot.
             assert (Hslot_ok : slot_ok s).
             {
               eapply Hopen_slot.
@@ -8914,18 +8915,21 @@ Section McpInputHandlerProofs.
   Lemma honest_input_handler_vectors_satisfy
       (P : ProposalVectorT -> Prop)
       (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
-    (forall s entries cert,
+    (forall s entries cert chunks shares vector,
       valid_fast_commit_certificate s entries cert = true ->
-      P (reference_recovery s entries)) ->
+      recover_proposals s entries chunks shares = Some vector ->
+      P vector) ->
     (forall s entries
-       (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
+       (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) chunks shares vector,
       fallback_commit_certificate_valid
         validators sign_fallback_entry sign_commit_entries valid_commit_vote
         s entries cert = true ->
-      P (reference_recovery s entries)) ->
-    (forall mb cert,
+      recover_proposals s entries chunks shares = Some vector ->
+      P vector) ->
+    (forall mb cert chunks shares vector,
       valid_mvba_certificate mb cert = true ->
-      P (reference_recovery (metablock_slot mb) (metablock_entries mb))) ->
+      recover_proposals (metablock_slot mb) (metablock_entries mb) chunks shares = Some vector ->
+      P vector) ->
     mcp_local_state_vectors_satisfy P st ->
     let '(_, st', _) :=
       @honest_input_handler
@@ -8972,25 +8976,12 @@ Section McpInputHandlerProofs.
                valid_commit_vote valid_fast_commit_certificate retained
                (open_slot_and_skip_lower s st)); simpl.
           {
-            assert (Hnew :
-              P
-                (reference_recovery
-                   (retained_finalization_slot retained)
-                   (retained_finalization_entries retained))).
-            {
-              destruct retained as
-                [retained_slot entries fast_cert |
-                 retained_slot entries fallback_cert];
-                simpl in Hvalid |- *.
-              { eapply Hfast_vector. exact Hvalid. }
-              eapply Hfallback_vector.
-              exact Hvalid.
-            }
             expose_finalization_recovery_goal ltac:(
               eapply open_slot_and_skip_lower_vectors_satisfy; eauto).
-            lazymatch goal with
-            | H : recover_proposals ?s ?entries ?chunks ?shares = Some ?vector |- _ =>
-                rewrite (recover_proposals_sound H)
+            lazymatch type of Hrecovery with
+            | _ = Some ?vector =>
+                assert (Hnew : P vector) by
+                  (destruct retained; simpl in Hvalid, Hrecovery; eauto)
             end.
             pose proof
               (open_slot_and_skip_lower_vectors_satisfy
@@ -9035,8 +9026,9 @@ Section McpInputHandlerProofs.
 
   Lemma honest_input_handler_log_resolution_wf
       (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
-    (forall s entries,
-      pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     mcp_local_state_log_resolution_wf st ->
     let '(_, st', _) :=
       @honest_input_handler
@@ -9085,10 +9077,6 @@ Section McpInputHandlerProofs.
           {
             expose_finalization_recovery_goal ltac:(
               eapply open_slot_and_skip_lower_log_resolution_wf; eauto).
-            lazymatch goal with
-            | H : recover_proposals ?s ?entries ?chunks ?shares = Some ?vector |- _ =>
-                rewrite (recover_proposals_sound H)
-            end.
             pose proof
               (open_slot_and_skip_lower_log_resolution_wf
                  s (st:=st) Hresolution)
@@ -9103,14 +9091,14 @@ Section McpInputHandlerProofs.
               }
               apply completed_slots_have_finalized_vectors_cons.
               {
-                rewrite Hrecover_slot.
+                rewrite (Hrecover_slot _ _ _ _ _ Hrecovery).
                 reflexivity.
               }
               exact Hcompleted_finalized.
             }
             apply completed_slots_have_finalized_vectors_cons.
             {
-              rewrite Hrecover_slot.
+              rewrite (Hrecover_slot _ _ _ _ _ Hrecovery).
               reflexivity.
             }
             exact Hcompleted_finalized.
@@ -9376,10 +9364,6 @@ Section McpInputTimerCommandProofs.
     list (Validator * Share) ->
     option ProposalVectorT.
   Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
-  Variable reference_recovery : SlotT -> list EntryT -> ProposalVectorT.
-  Hypothesis recover_proposals_sound : forall s entries chunks shares vector,
-    recover_proposals s entries chunks shares = Some vector ->
-    vector = reference_recovery s entries.
   Variable valid_fast_commit_certificate :
     SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_mvba_input : MetaBlockT -> bool.
@@ -9471,10 +9455,6 @@ Section McpNetHandlerProofs.
     list (Validator * Share) ->
     option ProposalVectorT.
   Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
-  Variable reference_recovery : SlotT -> list EntryT -> ProposalVectorT.
-  Hypothesis recover_proposals_sound : forall s entries chunks shares vector,
-    recover_proposals s entries chunks shares = Some vector ->
-    vector = reference_recovery s entries.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
@@ -14513,24 +14493,22 @@ Section McpNetHandlerProofs.
     @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
       _ validators recover_proposals fast_certificate_shares cert st = (outputs, st', sent) ->
-    (forall s entries,
-      proposal_vector_wf (reference_recovery s entries)) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      proposal_vector_wf vector) ->
     mcp_local_state_wf st ->
     mcp_local_state_wf st'.
   Proof.
     unfold finalize_retained_certificate.
     lazymatch goal with
     | |- context [recover_proposals ?s ?entries ?chunks ?shares] =>
-        destruct (recover_proposals s entries chunks shares) eqn:Hrecovery
+        destruct (recover_proposals s entries chunks shares) as [vector|] eqn:Hrecovery
     end.
     2: { intros Hhandler; inversion Hhandler; subst; tauto. }
-    rewrite (recover_proposals_sound Hrecovery).
     destruct
       (emit_finalization_outputs
          (retained_finalization_slot cert)
-         (reference_recovery
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert)) st)
+         vector st)
       as [outputs0 st0] eqn:Hemit.
     simpl.
     intros Hhandler Hrecover Hwf.
@@ -14549,8 +14527,9 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       cert st = (outputs, st', sent) ->
-    (forall s entries,
-      proposal_vector_wf (reference_recovery s entries)) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      proposal_vector_wf vector) ->
     mcp_local_state_wf st ->
     mcp_local_state_wf st'.
   Proof.
@@ -14573,8 +14552,9 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       s st = (outputs, st', sent) ->
-    (forall s' entries,
-      proposal_vector_wf (reference_recovery s' entries)) ->
+    (forall s' entries chunks shares vector,
+      recover_proposals s' entries chunks shares = Some vector ->
+      proposal_vector_wf vector) ->
     mcp_local_state_wf st ->
     mcp_local_state_wf st'.
   Proof.
@@ -14602,8 +14582,9 @@ Section McpNetHandlerProofs.
       (me : Validator) (s : SlotT)
       (outputs : list McpOutputT) (st : McpLocalStateT)
       (sent : list (Validator * McpMessageT)) :
-    (forall s' entries,
-      proposal_vector_wf (reference_recovery s' entries)) ->
+    (forall s' entries chunks shares vector,
+      recover_proposals s' entries chunks shares = Some vector ->
+      proposal_vector_wf vector) ->
     mcp_local_state_wf st ->
     let '(_, st', _) :=
       @continue_after_chunk_progress
@@ -14637,8 +14618,9 @@ Section McpNetHandlerProofs.
   Lemma honest_net_handler_local_state_wf
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st : McpLocalStateT) :
-    (forall s entries,
-      proposal_vector_wf (reference_recovery s entries)) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      proposal_vector_wf vector) ->
     mcp_local_state_wf st ->
     let '(_, st', _) :=
       @honest_net_handler
@@ -15122,7 +15104,9 @@ Section McpNetHandlerProofs.
     @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
       _ validators recover_proposals fast_certificate_shares cert st = (outputs, st', sent) ->
-    (forall s entries, pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     slot_ok (retained_finalization_slot cert) ->
     mcp_local_state_uses_slots slot_ok st ->
     mcp_local_state_uses_slots slot_ok st'.
@@ -15130,16 +15114,13 @@ Section McpNetHandlerProofs.
     unfold finalize_retained_certificate.
     lazymatch goal with
     | |- context [recover_proposals ?s ?entries ?chunks ?shares] =>
-        destruct (recover_proposals s entries chunks shares) eqn:Hrecovery
+        destruct (recover_proposals s entries chunks shares) as [vector|] eqn:Hrecovery
     end.
     2: { intros Hhandler; inversion Hhandler; subst; tauto. }
-    rewrite (recover_proposals_sound Hrecovery).
     destruct
       (emit_finalization_outputs
          (retained_finalization_slot cert)
-         (reference_recovery
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert)) st)
+         vector st)
       as [outputs0 st0] eqn:Hemit.
     simpl.
     intros Hhandler Hrecover Hslot Huses.
@@ -15159,7 +15140,9 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       cert st = (outputs, st', sent) ->
-    (forall s entries, pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     (forall s entries fast_cert,
       valid_fast_commit_certificate s entries fast_cert = true -> slot_ok s) ->
     (forall s entries
@@ -15192,7 +15175,9 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       s st = (outputs, st', sent) ->
-    (forall s' entries, pv_slot (reference_recovery s' entries) = s') ->
+    (forall s' entries chunks shares vector,
+      recover_proposals s' entries chunks shares = Some vector ->
+      pv_slot vector = s') ->
     (forall s' entries fast_cert,
       valid_fast_commit_certificate s' entries fast_cert = true -> slot_ok s') ->
     (forall s' entries
@@ -15230,7 +15215,9 @@ Section McpNetHandlerProofs.
       (slot_ok : SlotT -> Prop) (me : Validator) (s : SlotT)
       (outputs : list McpOutputT) (st : McpLocalStateT)
       (sent : list (Validator * McpMessageT)) :
-    (forall s' entries, pv_slot (reference_recovery s' entries) = s') ->
+    (forall s' entries chunks shares vector,
+      recover_proposals s' entries chunks shares = Some vector ->
+      pv_slot vector = s') ->
     (forall s' entries fast_cert,
       valid_fast_commit_certificate s' entries fast_cert = true -> slot_ok s') ->
     (forall s' entries
@@ -15274,8 +15261,9 @@ Section McpNetHandlerProofs.
       (slot_ok : SlotT -> Prop)
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st : McpLocalStateT) :
-    (forall s entries,
-      pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     (forall s entries cert,
       valid_fast_commit_certificate s entries cert = true ->
       slot_ok s) ->
@@ -15792,25 +15780,24 @@ Section McpNetHandlerProofs.
     @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
       _ validators recover_proposals fast_certificate_shares cert st = (outputs, st', sent) ->
-    P (reference_recovery
-         (retained_finalization_slot cert)
-         (retained_finalization_entries cert)) ->
+    (forall chunks shares vector,
+      recover_proposals
+        (retained_finalization_slot cert)
+        (retained_finalization_entries cert) chunks shares = Some vector ->
+      P vector) ->
     mcp_local_state_vectors_satisfy P st ->
     mcp_local_state_vectors_satisfy P st'.
   Proof.
     unfold finalize_retained_certificate.
     lazymatch goal with
     | |- context [recover_proposals ?s ?entries ?chunks ?shares] =>
-        destruct (recover_proposals s entries chunks shares) eqn:Hrecovery
+        destruct (recover_proposals s entries chunks shares) as [vector|] eqn:Hrecovery
     end.
     2: { intros Hhandler; inversion Hhandler; subst; tauto. }
-    rewrite (recover_proposals_sound Hrecovery).
     destruct
       (emit_finalization_outputs
          (retained_finalization_slot cert)
-         (reference_recovery
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert)) st)
+         vector st)
       as [outputs0 st0] eqn:Hemit.
     simpl.
     intros Hhandler Hpv Hsatisfy.
@@ -15830,15 +15817,17 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       cert st = (outputs, st', sent) ->
-    (forall s entries fast_cert,
+    (forall s entries fast_cert chunks shares vector,
       valid_fast_commit_certificate s entries fast_cert = true ->
-      P (reference_recovery s entries)) ->
+      recover_proposals s entries chunks shares = Some vector ->
+      P vector) ->
     (forall s entries
-      (fallback_cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
+      (fallback_cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) chunks shares vector,
       fallback_commit_certificate_valid
         validators sign_fallback_entry sign_commit_entries valid_commit_vote
         s entries fallback_cert = true ->
-      P (reference_recovery s entries)) ->
+      recover_proposals s entries chunks shares = Some vector ->
+      P vector) ->
     mcp_local_state_vectors_satisfy P st ->
     mcp_local_state_vectors_satisfy P st'.
   Proof.
@@ -15864,15 +15853,17 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       s st = (outputs, st', sent) ->
-    (forall s' entries fast_cert,
+    (forall s' entries fast_cert chunks shares vector,
       valid_fast_commit_certificate s' entries fast_cert = true ->
-      P (reference_recovery s' entries)) ->
+      recover_proposals s' entries chunks shares = Some vector ->
+      P vector) ->
     (forall s' entries
-      (fallback_cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
+      (fallback_cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) chunks shares vector,
       fallback_commit_certificate_valid
         validators sign_fallback_entry sign_commit_entries valid_commit_vote
         s' entries fallback_cert = true ->
-      P (reference_recovery s' entries)) ->
+      recover_proposals s' entries chunks shares = Some vector ->
+      P vector) ->
     mcp_local_state_vectors_satisfy P st ->
     mcp_local_state_vectors_satisfy P st'.
   Proof.
@@ -15903,15 +15894,17 @@ Section McpNetHandlerProofs.
       (P : ProposalVectorT -> Prop) (me : Validator) (s : SlotT)
       (outputs : list McpOutputT) (st : McpLocalStateT)
       (sent : list (Validator * McpMessageT)) :
-    (forall s' entries fast_cert,
+    (forall s' entries fast_cert chunks shares vector,
       valid_fast_commit_certificate s' entries fast_cert = true ->
-      P (reference_recovery s' entries)) ->
+      recover_proposals s' entries chunks shares = Some vector ->
+      P vector) ->
     (forall s' entries
-      (fallback_cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
+      (fallback_cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) chunks shares vector,
       fallback_commit_certificate_valid
         validators sign_fallback_entry sign_commit_entries valid_commit_vote
         s' entries fallback_cert = true ->
-      P (reference_recovery s' entries)) ->
+      recover_proposals s' entries chunks shares = Some vector ->
+      P vector) ->
     mcp_local_state_vectors_satisfy P st ->
     let '(_, st', _) :=
       @continue_after_chunk_progress
@@ -15947,15 +15940,17 @@ Section McpNetHandlerProofs.
       (P : ProposalVectorT -> Prop)
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st : McpLocalStateT) :
-    (forall s entries cert,
+    (forall s entries cert chunks shares vector,
       valid_fast_commit_certificate s entries cert = true ->
-      P (reference_recovery s entries)) ->
+      recover_proposals s entries chunks shares = Some vector ->
+      P vector) ->
     (forall s entries
-      (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
+      (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) chunks shares vector,
       fallback_commit_certificate_valid
         validators sign_fallback_entry sign_commit_entries valid_commit_vote
         s entries cert = true ->
-      P (reference_recovery s entries)) ->
+      recover_proposals s entries chunks shares = Some vector ->
+      P vector) ->
     mcp_local_state_vectors_satisfy P st ->
     let '(_, st', _) :=
       @honest_net_handler
@@ -16443,23 +16438,22 @@ Section McpNetHandlerProofs.
     @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
       _ validators recover_proposals fast_certificate_shares cert st = (outputs, st', sent) ->
-    (forall s entries, pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     mcp_local_state_log_resolution_wf st ->
     mcp_local_state_log_resolution_wf st'.
   Proof.
     unfold finalize_retained_certificate.
     lazymatch goal with
     | |- context [recover_proposals ?s ?entries ?chunks ?shares] =>
-        destruct (recover_proposals s entries chunks shares) eqn:Hrecovery
+        destruct (recover_proposals s entries chunks shares) as [vector|] eqn:Hrecovery
     end.
     2: { intros Hhandler; inversion Hhandler; subst; tauto. }
-    rewrite (recover_proposals_sound Hrecovery).
     destruct
       (emit_finalization_outputs
          (retained_finalization_slot cert)
-         (reference_recovery
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert)) st)
+         vector st)
       as [outputs0 st0] eqn:Hemit.
     simpl.
     intros Hhandler Hrecover Hresolution.
@@ -16478,7 +16472,9 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       cert st = (outputs, st', sent) ->
-    (forall s entries, pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     mcp_local_state_log_resolution_wf st ->
     mcp_local_state_log_resolution_wf st'.
   Proof.
@@ -16501,7 +16497,9 @@ Section McpNetHandlerProofs.
       _ _ _ validators recover_proposals fast_certificate_shares sign_fallback_entry
       sign_commit_entries valid_commit_vote valid_fast_commit_certificate
       s st = (outputs, st', sent) ->
-    (forall s' entries, pv_slot (reference_recovery s' entries) = s') ->
+    (forall s' entries chunks shares vector,
+      recover_proposals s' entries chunks shares = Some vector ->
+      pv_slot vector = s') ->
     mcp_local_state_log_resolution_wf st ->
     mcp_local_state_log_resolution_wf st'.
   Proof.
@@ -16531,7 +16529,9 @@ Section McpNetHandlerProofs.
       (me : Validator) (s : SlotT)
       (outputs : list McpOutputT) (st : McpLocalStateT)
       (sent : list (Validator * McpMessageT)) :
-    (forall s' entries, pv_slot (reference_recovery s' entries) = s') ->
+    (forall s' entries chunks shares vector,
+      recover_proposals s' entries chunks shares = Some vector ->
+      pv_slot vector = s') ->
     mcp_local_state_log_resolution_wf st ->
     let '(_, st', _) :=
       @continue_after_chunk_progress
@@ -16565,8 +16565,9 @@ Section McpNetHandlerProofs.
   Lemma honest_net_handler_log_resolution_wf
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st : McpLocalStateT) :
-    (forall s entries,
-      pv_slot (reference_recovery s entries) = s) ->
+    (forall s entries chunks shares vector,
+      recover_proposals s entries chunks shares = Some vector ->
+      pv_slot vector = s) ->
     mcp_local_state_log_resolution_wf st ->
     let '(_, st', _) :=
       @honest_net_handler
@@ -22166,10 +22167,6 @@ Section McpTimedExactOpenedProofs.
     list (Validator * Share) ->
     option ProposalVectorT.
   Variable fast_certificate_shares : FastCommitCert -> list (Validator * Share).
-  Variable reference_recovery : SlotT -> list EntryT -> ProposalVectorT.
-  Hypothesis recover_proposals_sound : forall s entries chunks shares vector,
-    recover_proposals s entries chunks shares = Some vector ->
-    vector = reference_recovery s entries.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
     list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
