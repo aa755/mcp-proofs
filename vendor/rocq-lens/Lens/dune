@@ -1,0 +1,3 @@
+(rocq.theory
+ (name Lens)
+ (package rocq-lens))

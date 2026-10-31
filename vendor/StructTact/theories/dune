@@ -1,0 +1,5 @@
+(rocq.theory
+ (name StructTact)
+ (package coq-struct-tact)
+ (theories Stdlib)
+ (synopsis "Coq library of structural tactics and utility lemmas about lists and finite types"))

@@ -1,0 +1,7 @@
+(include_subdirs qualified)
+
+(rocq.theory
+ (name monad.proofs.consensus)
+ (package mcp-proofs)
+ (theories Corelib Stdlib stdpp StructTact Lens Lens.Elpi elpi elpi_elpi elpi.apps.derive)
+ (rocqdoc_flags (--utf8)))

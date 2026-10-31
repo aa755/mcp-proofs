@@ -1,0 +1,4 @@
+(env
+ (_
+  (rocq
+   (rocqdoc_flags --utf8))))

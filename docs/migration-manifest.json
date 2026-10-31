@@ -1,0 +1,211 @@
+{
+  "source_commit": "0dc78d201162095eb95cc153f19a59ddc79115d3",
+  "extracted_commit": "0e7d8e798ff6bc8f5c843ce02111e33a9ec70267",
+  "preserved_commits": 1934,
+  "files": {
+    "theories/mcp/all.v": {
+      "source": "monadproofs/proofs/consensus/mcp/all.v",
+      "sha256": "6836da99a4ff9ec65df0c77b3055ee58848af77cfe4a335db9c8f4c6650da354"
+    },
+    "theories/mcp/core.v": {
+      "source": "monadproofs/proofs/consensus/mcp/core.v",
+      "sha256": "401ccd20219bd85b4bf55d2ef3199963a622b90ac957199146f40a97df11171b"
+    },
+    "theories/mcp/core_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/core_proofs.v",
+      "sha256": "c4e7f16f4b9bb2558d6d5213ea94c5f3d43fb5f301f19aefb4ba8f51521292d7"
+    },
+    "docs/counterexamples.md": {
+      "source": "monadproofs/proofs/consensus/mcp/counterexamples.md",
+      "sha256": "73f3fee6e1a94ef505f4e4e22f47155f7e154c619d5d9d0f8556ed6aeca6a975"
+    },
+    "theories/mcp/index.v": {
+      "source": "monadproofs/proofs/consensus/mcp/index.v",
+      "sha256": "d2bba4ebe297c64e7e284c8ff0e8b04e54e94fa50f2c42750dd5fccee3843989"
+    },
+    "theories/mcp/mcp_cadence_acs_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_acs_proofs.v",
+      "sha256": "7bd76fd2f4f4d068b47662701503994904a56460cb6126615930f157c1f060bb"
+    },
+    "theories/mcp/mcp_cadence_chorus_projection.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_chorus_projection.v",
+      "sha256": "eca040747c245f78ae672db9de8d3ae5731657efe2268da1bfc462dec2676519"
+    },
+    "theories/mcp/mcp_cadence_chorus_projection_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_chorus_projection_proofs.v",
+      "sha256": "da85eaa7cdc01746bf06d4a7df690428c6e028e646b350bbaaaf5d2508f49f19"
+    },
+    "theories/mcp/mcp_cadence_concrete_safety_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_concrete_safety_proofs.v",
+      "sha256": "dc3a3cef226444ed60b947628d48938b8706f9848d95be3bc6e29c825bc1f89d"
+    },
+    "theories/mcp/mcp_cadence_decoded_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_decoded_proofs.v",
+      "sha256": "a7b8e45110ca6c9704696f10fdbc1eb8303bc342222f56ab1c61c43be0c8601a"
+    },
+    "theories/mcp/mcp_cadence_hiding_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_hiding_proofs.v",
+      "sha256": "7d65ddf07041ae79aa8bd0d2528e4526d48675a7f48b6691c28778a55a62e549"
+    },
+    "theories/mcp/mcp_cadence_liveness_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_liveness_proofs.v",
+      "sha256": "3b35ef102ac6fa9433c175333266c9c67412496c318ab3339a7c6f6c8f83e693"
+    },
+    "theories/mcp/mcp_cadence_parametricity.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_parametricity.v",
+      "sha256": "13f4993efc95aa57a72c813ac45f6e4371688d29e718b094cda0431fab5642e4"
+    },
+    "theories/mcp/mcp_cadence_protocol.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_protocol.v",
+      "sha256": "df9ac91519a8c19e0436302a16e65b489ebb34cff38f436a1a601af879eca8f8"
+    },
+    "theories/mcp/mcp_cadence_protocol_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_protocol_proofs.v",
+      "sha256": "9921a1e0db1a02b60474a034bf3d89ffa0664f8c2850ceb92785715d7f1de8e8"
+    },
+    "theories/mcp/mcp_cadence_public_liveness_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_public_liveness_proofs.v",
+      "sha256": "3983efa5fc570b0000447c933d2187fb68f76b7a9385a7ea00485a6006fcb0f3"
+    },
+    "theories/mcp/mcp_cadence_safety_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_safety_proofs.v",
+      "sha256": "47baa1e338c3b14ba263423b41e42ef4b0e9993af194554b90700f02a57e5f8f"
+    },
+    "theories/mcp/mcp_cadence_share_exposure_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_share_exposure_proofs.v",
+      "sha256": "fcee4e4dcca482837da0c7e4e67b566805d49cece8e909adf4f73c6416855fbf"
+    },
+    "theories/mcp/mcp_cadence_share_parametricity.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_share_parametricity.v",
+      "sha256": "61c295cd1bb100ab4ab64cd8ba25bdecacb2edda05f7674e48aed049ef66519c"
+    },
+    "theories/mcp/mcp_cadence_theorem_statements.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_theorem_statements.v",
+      "sha256": "20c33e2661c5517da8a7863915151c93047ca1003ea3ef8cb8c280363e0baf9f"
+    },
+    "theories/mcp/mcp_cadence_trace_observations.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_cadence_trace_observations.v",
+      "sha256": "8f10e881f547114105efc442a20c9cd7144ab056ee92eff8ed0d6a7f67d7af95"
+    },
+    "theories/mcp/mcp_conductor_acs_protocol.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_acs_protocol.v",
+      "sha256": "16630a7c47b86cc47f5b7c84b416410e323a14bca5a9a5a5876189fccad87cf1"
+    },
+    "theories/mcp/mcp_conductor_acs_theorem_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_acs_theorem_proofs.v",
+      "sha256": "271292fb8e9a638a67c315e5ecf1cffd08801b59a6770fb4e4d4b8582cb76281"
+    },
+    "theories/mcp/mcp_conductor_acs_theorem_statements.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_acs_theorem_statements.v",
+      "sha256": "1b031782cd5c29e5934bd9e27500a51173d39cab5cafc6a9d63a85460d06f8f9"
+    },
+    "theories/mcp/mcp_conductor_interface.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_interface.v",
+      "sha256": "db50e9d4662c0678876bfaede300aaf7f1374b03830ab81e8b30c3ca2c60459b"
+    },
+    "theories/mcp/mcp_conductor_periodic_config.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_periodic_config.v",
+      "sha256": "6be0f90770a6351e47d9c4826d880a673eedd9415d7dab2fbb1adc7c42bb3e83"
+    },
+    "theories/mcp/mcp_conductor_protocol.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_protocol.v",
+      "sha256": "42e18123420209c859d7a96e6761b87a18c21c4cea1625f82da17163d24a5ea7"
+    },
+    "theories/mcp/mcp_conductor_protocol_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_protocol_proofs.v",
+      "sha256": "771fb81db26d50dce543000bf9b0d4c970610e283fa6b273a4fb364490704e6e"
+    },
+    "theories/mcp/mcp_conductor_theorem_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_theorem_proofs.v",
+      "sha256": "fcbb7eecdd7323b140a38dbac2f67e9e5d7b69e66db7b322b56f53b4db63fc16"
+    },
+    "theories/mcp/mcp_conductor_theorem_statements.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_conductor_theorem_statements.v",
+      "sha256": "623fadcbd18e57d91e60319e7c13580a934d9422d02572ef8c7218575e840bdb"
+    },
+    "theories/mcp/mcp_counterexample_audit.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_counterexample_audit.v",
+      "sha256": "5c3f01ced2e693d1d8ae676c8feaf82b48b18df1450ee56fb343caa14c57a7be"
+    },
+    "theories/mcp/mcp_fallback_construction_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_fallback_construction_proofs.v",
+      "sha256": "64e6b1d1b17f00c993ace0e22ada325bf3754451f8d842bba9426878869d51a5"
+    },
+    "theories/mcp/mcp_fallback_decode.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_fallback_decode.v",
+      "sha256": "2c3310b5b16fc82851fd3999b9d171c69ee8e3024e65d3b7d7eab75b8555e73c"
+    },
+    "theories/mcp/mcp_liveness_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_liveness_proofs.v",
+      "sha256": "efcfed8772efaa4116a45e7bd772eed2922fbfbc53c9acf5dcfe2400984e69cf"
+    },
+    "theories/mcp/mcp_paper_correspondence.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_paper_correspondence.v",
+      "sha256": "8521b311516f2a3943ca35d753f5cc613b48ea4fbf59d91b48638c3d72aa2358"
+    },
+    "theories/mcp/mcp_parametric_public_safety_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_parametric_public_safety_proofs.v",
+      "sha256": "c6d24fb976f2b7830c3cd8251ebb3ad214a673fbbe01e00d529831f107a26e22"
+    },
+    "theories/mcp/mcp_parametric_theorem_statements.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_parametric_theorem_statements.v",
+      "sha256": "a1f24e89dd3dedff88c4a6619c067a159c3451c96a2d3209f2688282df27647d"
+    },
+    "theories/mcp/mcp_parametricity.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_parametricity.v",
+      "sha256": "4c4c9052fbc288285cd5655c3d5921cf7f9204091c477d71643e217ffb17f48e"
+    },
+    "theories/mcp/mcp_pending_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_pending_proofs.v",
+      "sha256": "fdf6ba2f7f4656e2049d06f10ee8b07d6529cc42d739dbcb3816d172c74aa81b"
+    },
+    "theories/mcp/mcp_protocol.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_protocol.v",
+      "sha256": "e9b286c7e6acef20d9ae13059861ba6c0cc930228cbe3360a2e14fe58c37a2f0"
+    },
+    "theories/mcp/mcp_protocol_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_protocol_proofs.v",
+      "sha256": "f12c03adf87405dbb0f5a0effe6304b1dbfc33190f580978def6d4bf827bb388"
+    },
+    "theories/mcp/mcp_public_safety_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_public_safety_proofs.v",
+      "sha256": "c6257b41f80a8b4daa312c758f62b42ede83416bb700ab020fbb42258b5bf82f"
+    },
+    "theories/mcp/mcp_reactive_liveness_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_reactive_liveness_proofs.v",
+      "sha256": "83cc4cd7f6b44e86672ec76cfca2a1378b923405c89d7769a7b720a1b4db85fc"
+    },
+    "theories/mcp/mcp_recovery.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_recovery.v",
+      "sha256": "0980876dc90bbb2a152364589062242874ad99dd91704bad69f41363614d6b64"
+    },
+    "theories/mcp/mcp_safety_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_safety_proofs.v",
+      "sha256": "58431bc9c67133206bfd356b1364a6e0b099abebbdb91c4acc636bef0aa9522a"
+    },
+    "theories/mcp/mcp_share_support.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_share_support.v",
+      "sha256": "7966d4cec703d8d8127123e85fbe4db2f2e0c72fd517ba3da0f10138a59cd83e"
+    },
+    "theories/mcp/mcp_stale_liveness_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_stale_liveness_proofs.v",
+      "sha256": "ac7468b3b0cbf5ed00a9dece38578ec574ceb51d4005c898389ce5d2a381bf84"
+    },
+    "theories/mcp/mcp_theorem_statements.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_theorem_statements.v",
+      "sha256": "002472cbc45f443825d08d8dd3ac4f8ec8ce426e8e3643138df033327644e819"
+    },
+    "theories/mcp/mcp_timer_invariant_proofs.v": {
+      "source": "monadproofs/proofs/consensus/mcp/mcp_timer_invariant_proofs.v",
+      "sha256": "d85b66d67c2571205c820a58b538aac94852f48e764e3ef22d8311b5fcb09d4e"
+    },
+    "docs/review_repairs.md": {
+      "source": "monadproofs/proofs/consensus/mcp/review_repairs.md",
+      "sha256": "40169e36ea6522ddcdc42fb89d1569099b0589d193998f9c4edaed8c7a785240"
+    },
+    "theories/verditimed/timed_nw_semantics.v": {
+      "source": "monadproofs/proofs/consensus/verditimed/timed_nw_semantics.v",
+      "sha256": "1b618add0e433695202ecc06f008ae14cfe1e7b77cf8e9b85196e2e6a3ae040a"
+    }
+  }
+}

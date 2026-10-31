@@ -1,0 +1,9 @@
+{
+  "rocq": {"url": "https://github.com/SkyLabsAI/rocq.git", "revision": "1076636ccef82c89d36281b751ddc0ea1fae850d"},
+  "rocq-stdlib": {"url": "https://github.com/SkyLabsAI/rocq-stdlib.git", "revision": "bc07423a95ca26b31574b08da9dc60fee4943dab"},
+  "rocq-stdpp": {"url": "https://github.com/SkyLabsAI/rocq-stdpp.git", "revision": "e01d802a8ab22739eb3dfe225d98041ab571ed6d"},
+  "rocq-elpi": {"url": "https://github.com/SkyLabsAI/rocq-elpi.git", "revision": "103a74218f44538bb7eab3827e3af48d328cc276"},
+  "elpi": {"url": "https://github.com/SkyLabsAI/elpi.git", "revision": "aa4475f75da6882345900785c776685eb66f45df"},
+  "rocq-lens": {"url": "https://github.com/SkyLabsAI/BRiCk.git", "revision": "03fc28be480f51f9740a3edabd901bb99427b513", "subdirectory": "rocq-lens", "vendored": "vendor/rocq-lens"},
+  "StructTact": {"url": "https://github.com/uwplse/StructTact.git", "revision": "35049ebd6b42bb9689d836340588a5900c67791b", "vendored": "vendor/StructTact"}
+}
