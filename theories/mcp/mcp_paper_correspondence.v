@@ -1,10 +1,9 @@
 (**
   * MCP/Cadence paper-to-Coq correspondence
 
-  This page records how the compiled Coq development corresponds to the LaTeX
-  sources in [~/Downloads/MCP.zip].  The goal is to make the formalization
-  navigable from the paper structure, not to add another wrapper around the
-  theorem statements.
+  This guide maps the causal-share variant to the paper's algorithms. The
+  source revision is recorded in the repository's provenance notes. This
+  mapping has not undergone a full independent human review.
 
   The active paper sources used by this development are:
 
@@ -146,7 +145,8 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
   Merkle-binding, and threshold-key primitive contracts. Recovery success is
   not a public environment premise.
 
-  ACS and MVBA retain distributed-module contracts. MVBA decisions arrive as
+  ACS contracts restrict executions of the embedded local-snapshot algorithm,
+  which does not itself ensure common-set agreement. MVBA decisions arrive as
   trusted local callbacks with unit tokens, not transferable certificates.
   Cryptographic operations, erasure coding, and their primitive correctness
   laws remain abstract.
@@ -192,8 +192,9 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_hiding_proofs.
   connecting plaintext knowledge to the TIBE primitive's secrecy. That
   connection is not supplied merely by naming TIBE as an external library.
   Censorship resistance is also not yet claimed. The theorems quantify over
-  finite observations of executable distributed traces. ACS and MVBA retain
-  their third-party module contracts.
+  finite observations of executable distributed traces. The ACS and MVBA
+  response obligations can exclude finite prefixes that end before the
+  corresponding deadlines. MVBA callbacks may also be required repeatedly.
 
   The causal-share variant also needs transferable recovery material.
   [cadence_public_valid_retained_certificate_carries_share_quorum] proves

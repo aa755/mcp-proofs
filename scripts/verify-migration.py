@@ -9,6 +9,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_HEAD = "0dc78d201162095eb95cc153f19a59ddc79115d3"
 EXTRACTED_HEAD = "0e7d8e798ff6bc8f5c843ce02111e33a9ec70267"
+STANDALONE_HEAD = "f4dbf855c780392d649e80e714626789793e0f08"
 PREFIX = "monadproofs/proofs/consensus/"
 OLD_TIMED = "monadproofs/proofs/execproofs/verditimed/timed_nw_semantics.v"
 
@@ -78,7 +79,8 @@ def main():
         original = git(args.source, "show", SOURCE_HEAD + ":" + source)
         extracted = git(ROOT, "show", EXTRACTED_HEAD + ":" + historical)
         assert original == extracted, f"Extraction changed {source}"
-        assert original == (ROOT / current).read_bytes(), f"Working file changed: {current}"
+        standalone = git(ROOT, "show", STANDALONE_HEAD + ":" + current)
+        assert original == standalone, f"Standalone migration changed {current}"
         manifest[current] = {"source": source, "sha256": hashlib.sha256(original).hexdigest()}
     result = {"source_commit": SOURCE_HEAD, "extracted_commit": EXTRACTED_HEAD,
               "preserved_commits": len(pairs), "files": manifest}

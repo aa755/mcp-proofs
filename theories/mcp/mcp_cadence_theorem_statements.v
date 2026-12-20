@@ -16,14 +16,14 @@
   has no external MCP open-slot input: Conductor schedule outputs must become
   local timers, and the timer handler opens the embedded Chorus slot.
 
-  The current executable model is still an open model: several paper helper
-  functions, such as Conductor's search/median hooks and Chorus aggregation
-  helpers, are Section parameters.  The honest current theorem statements are
-  therefore conditional adapters over explicitly named internal obligations.
-  The records named "public" below describe the third-party portion of the
-  desired final environment, but they are not sufficient by themselves until
-  the open protocol helpers are made concrete or their construction theorems
-  are proved from code.
+  ** Unreviewed research model: two known limitations
+
+  The concrete theorems in [mcp_cadence_decoded_proofs] use the primitive
+  environment records below. They assume ACS properties of outputs from
+  embedded code that can decide different sets at different validators.
+  The external MVBA contract can require repeated callbacks. Read these
+  hypotheses before interpreting the conclusions. The open-model records
+  are intermediate proof interfaces.
 *)
 
 From Stdlib Require Import Arith Bool List Lia Sorting.Permutation.
@@ -760,10 +760,9 @@ Section McpCadenceTheoremStatements.
         tr (te_time ev) window pairs.
 
   (**
-    The standard ACS agreement contract at the Cadence boundary.  Honest
-    callbacks for one ACS instance contain the same set of validator estimates;
-    list order is irrelevant.  Unlike the median properties below, this is a
-    contract of the third-party ACS module itself.
+    Honest decisions for the same ACS window contain the same validator
+    estimates up to ordering. This is assumed of the embedded component's
+    outputs. Its per-origin delivery checks do not ensure this property.
   *)
   Definition cadence_acs_decision_sets_agree
       (tr : list CadenceEventT) : Prop :=
@@ -1277,8 +1276,8 @@ Section McpCadenceTheoremStatements.
   (**
     Bounded callback liveness contract for the ACS module used by Cadence.
 
-    This is a third-party-module assumption, not a Conductor progress
-    assumption.  The premise talks about requests that have actually reached
+    This is a restriction on executions of the embedded ACS. The premise
+    talks about requests that have actually reached
     the ACS boundary: at least one honest validator has proposed to the window,
     and all honest validators have supplied positive estimates by cutoff [t].
     The conclusion is the ACS response obligation: by [deadline], every honest
@@ -1298,7 +1297,7 @@ Section McpCadenceTheoremStatements.
           tr t deadline window pairs.
 
   (**
-    Bounded totality contract for the third-party ACS module.
+    Bounded totality contract assumed for the embedded ACS.
 
     If one honest participant receives a decision callback at global time
     [t], every honest participant receives a callback for that ACS instance by
@@ -1327,12 +1326,11 @@ Section McpCadenceTheoremStatements.
   (**
     Bounded callback liveness contract for the MVBA module used by Cadence.
 
-    This is the distributed MVBA assumption: once a slot instance has an
-    honest participant and every honest participant has submitted a valid MVBA
-    input by cutoff [t], the MVBA module eventually returns certified callbacks
-    for one common valid metablock to those participants.  It does not say that
-    Chorus opens the slot, proposes any particular value, or completes the
-    slot; those facts must be proved from the Cadence/Chorus handlers.
+    For every qualifying cutoff [t], callbacks must occur no earlier than
+    [Nat.max t GST]. A previous decision does not count, even for a validator
+    still awaiting recovery data. This can require repeat callbacks from a
+    one-shot service. Like the two ACS response contracts above, this formula
+    requires witnesses in [tr] even when the deadline exceeds its last time.
   *)
   Definition cadence_mvba_boundary_liveness_contract
       (GST mvba_latency : nat) (tr : list CadenceEventT) : Prop :=
@@ -1637,10 +1635,9 @@ Section McpCadenceTheoremStatements.
   }.
 
   (**
-    Third-party portion of the desired executable Cadence liveness environment.
-    It contains only static configuration, network/timer/fault
-    assumptions, and contracts for third-party modules such as DA, ACS, MVBA,
-    signatures, and certificate domain checking.
+    Timing, configuration, fault and module premises used for liveness.
+    In particular, the ACS fields constrain actual outputs of embedded code,
+    and the MVBA fields constrain externally delivered inputs.
 
     This record deliberately omits Conductor progress facts, active-slot
     accounting, and Chorus aggregation-helper completeness.  Those are
@@ -2187,11 +2184,9 @@ Section McpCadencePublicSafetyStatement.
         tr t signer payload signature.
 
   (**
-    Safety assumptions for the closed Cadence model.  Every field is a static
-    environment fact or a contract of a third-party primitive: signatures,
-    erasure-code recovery, ACS, or distributed MVBA.  No field assumes a
-    Chorus vote/certificate, a Conductor opening, a finalization, or agreement
-    of a construction defined by this development.
+    Safety assumptions for the composed model. The ACS fields restrict the
+    traces of the embedded component. In particular, common-set agreement is
+    a hypothesis here, not a consequence of the executable ACS handlers.
   *)
   Record CadenceSafetyPrimitiveEnvironment
       (tr : list CadencePublicEventT)

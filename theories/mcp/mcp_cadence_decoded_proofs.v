@@ -7,9 +7,13 @@
   adapter are proved here, not assumed. Network and clock bounds and the
   certified-finalization/log conclusions are unchanged.
 
-  The erasure-code, Merkle, signature, ACS, and distributed-MVBA primitives
-  remain abstract. [cadence_decoded_liveness_holds] states their contracts
-  separately from the internal helper obligations used by older proof files.
+  ** Unreviewed, conditional results
+
+  Erasure coding, Merkle commitments, signatures and MVBA remain abstract.
+  The embedded ACS runs, but agreement on its output set is assumed. Local
+  snapshots can disagree. Liveness also assumes ACS progress and an MVBA
+  contract that can demand repeat callbacks. See [CadenceSafetyPrimitiveEnvironment]
+  and [CadenceLivenessPrimitiveEnvironment] before interpreting the theorems.
   Most names in these HTML files are hyperlinks to their definitions.
 *)
 From Stdlib Require Import List.

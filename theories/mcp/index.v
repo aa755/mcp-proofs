@@ -1,15 +1,34 @@
 (**
-  * MCP/Cadence Formalization Index
+  * MCP/Cadence: UNREVIEWED RESEARCH PROTOTYPE
 
-  This is the MCP-specific Coqdoc entry point.  Most names in these HTML files
-  are hyperlinks to their definitions, so this file is meant to be read by
-  jumping from the overview below to the executable protocol, statement
-  records, and proofs.
+  Codex wrote these proofs under human direction. The model, hypotheses and
+  correspondence with the paper have not had a full independent human review.
+  Do not rely on this work for deployment or security decisions. Rocq checks
+  implications; the hypotheses can rule out important executions.
 
-  The formalization currently covers the safety/liveness milestone for the MCP
-  slot protocol and its Conductor boundary.  The Streamlet development was a
-  trial formalization and is indexed separately from the top-level consensus
-  index.
+  ** Read these limitations first
+
+  - The embedded ACS decides from a local snapshot. Two honest validators
+    can see different quorums. The
+    {{monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.html#CadenceSafetyPrimitiveEnvironment}safety premises}
+    assume common-set agreement. The code does not ensure it.
+  - The {{monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.html#CadenceLivenessPrimitiveEnvironment}liveness premises}
+    include ACS progress and external MVBA callbacks. The MVBA contract
+    can require a repeat callback after a decision. Both modules' response
+    obligations can extend beyond the trace. Feasibility remains open.
+  - This variant releases shares in commit votes. Its
+    {{monad.proofs.consensus.mcp.mcp_cadence_share_exposure_proofs.html#cadence_derived_threshold_fixes_finalizations}symbolic fixation theorem}
+    constrains future finalizations once enough shares are available.
+    It establishes neither computational secrecy nor censorship resistance.
+
+  ** Where to start
+
+  Read the concrete {{monad.proofs.consensus.mcp.mcp_cadence_decoded_proofs.html#cadence_decoded_safety_holds}safety}
+  and {{monad.proofs.consensus.mcp.mcp_cadence_decoded_proofs.html#cadence_decoded_liveness_holds}finite-observation liveness}
+  theorems first. Safety has no clock bound. Liveness for eligible watched
+  slots requires bounded clock skew, timer lag, sufficient phase spacing and
+  reliable delivery of honest traffic, including outstanding pre-GST packets.
+  Neither theorem verifies a deployed implementation.
 
   - [monad.proofs.consensus.mcp.index] is this page: the MCP-specific reading
     guide and Coqdoc landing page.
@@ -223,8 +242,8 @@
     [cadence_public_liveness_target_holds] and the combined
     [cadence_public_correctness_target_holds].  The proof derives open-slot
     timer scheduling from actual Conductor outputs, converts the generic
-    bounded-skew timer contract into global firing bounds, derives finite ACS
-    recovery from the executable Conductor handlers, and projects each selected
+    bounded-skew timer contract into global firing bounds, derives Conductor
+    recovery under the ACS contracts, and projects each selected
     slot to the established one-shot Chorus liveness theorem.  It then connects
     completed slot prefixes to visible logs and their causal finalization
     outputs.
@@ -252,9 +271,8 @@
     finalization versus contiguous log output, Conductor boundaries, canonical
     slots, FastQC provenance, timer ordering, and bounded queues.
 
-  - [monad.proofs.consensus.mcp.mcp_paper_correspondence] maps the LaTeX files
-    from [~/Downloads/MCP.zip] to the Coq definitions and theorems that model
-    each part of the paper.
+  - [monad.proofs.consensus.mcp.mcp_paper_correspondence] maps the paper's
+    algorithms to the corresponding definitions and theorems in this variant.
 
   ** Main Names
 

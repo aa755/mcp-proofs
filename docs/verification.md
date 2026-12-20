@@ -20,8 +20,6 @@ Verified on macOS/arm64 on 2026-10-30.
   current proof/document files match the source byte for byte.
 - `git fsck --full --no-dangling` passed after extraction and garbage collection.
 - The original Monad and paper repositories have no tracked modifications.
-- The old `~/work/mcp` directory is absent; its local recovery archive is noted
-  in `provenance.md`.
 
 The checker reports no type-in-type constants, unsafe fixpoints, or assumed
 inductive positivity. The concrete safety theorem uses the standard-library
@@ -30,5 +28,7 @@ inductive positivity. The concrete safety theorem uses the standard-library
 assumptions introduced by the migration. Reports are regenerated under
 `_build/check` by `make check`.
 
-The GitHub Actions workflow is configured but has not been run on a hosted
-runner. No remote repository was created and nothing was pushed.
+The first standalone commit (`f4dbf85`) also passed the Proofs workflow on a
+hosted Linux runner. These checks concern compilation, kernel checking and
+the fidelity of the extraction. They are not an independent review of the
+[assumptions or their applicability](../README.md#known-limitations).

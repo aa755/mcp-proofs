@@ -20,9 +20,11 @@
   The ACS component here is executable rather than an abstract decision
   callback.  It uses a Bracha-style init/echo/ready exchange per validator
   estimate, then a local decision timer emits the subset delivered by that
-  exchange.  Later proof files should prove the required ACS
-  agreement/range/liveness properties for this component and use them to
-  discharge the Conductor obligations consumed by the existing Chorus proofs.
+  exchange. This is an experimental placeholder, not a correct common-subset
+  algorithm. Agreement on each sender's value does not imply agreement on
+  which senders were delivered when the timer fired. A timer that sees too
+  few estimates does not retry on later delivery. The composed theorems
+  restrict the executions of this code by assuming ACS contracts.
 *)
 
 From Stdlib Require Import Arith Bool List Lia.

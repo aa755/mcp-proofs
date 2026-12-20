@@ -1,5 +1,9 @@
 # MCP Model Counterexamples And Proof Obligations
 
+> **Historical notes on standalone Chorus.** The composed model now runs
+> Conductor alongside Chorus. See the [current limitations](../README.md#known-limitations)
+> for the assumptions on the embedded ACS and external MVBA.
+
 This note records issues that the current Coq statements are meant to catch
 rather than hide.
 

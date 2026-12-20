@@ -29,9 +29,11 @@ an all-zero destination denotes a pruned commit. Other source branches and
 unrelated project history were not imported.
 
 `migration-manifest.json` records the hashes of all 49 proof files and two
-Markdown documents. The migration audit compared the original and extracted
-contents byte for byte, compared every retained commit's metadata, and checked
-the complete file tree at all 1,934 historical revisions. To repeat
+Markdown documents at migration time. The migration audit compares the
+original, extracted and first standalone (`f4dbf85`) snapshots, independent of
+later edits. It compares the contents byte for byte and checks every retained
+commit's metadata. The full audit also compares the file trees at all
+1,934 historical revisions. To repeat
 that audit with a checkout containing the source commit:
 
 ```sh
@@ -52,10 +54,3 @@ Coqdoc flags, header, and footer with `--utf8`; its unused `flags` symlink was
 removed. No vendor proof source changed.
 The remaining sources are independently fetched from public
 GitHub repositories. OCaml package versions are recorded in the opam lockfile.
-
-## Previous standalone snapshot
-
-The older `~/work/mcp` July snapshot was removed at the user's request.
-A local recovery archive, including its untracked editor backups, was retained
-at `.git/migration/legacy-work-mcp.tar.gz`. This archive is not part of the
-tracked project and is not needed to build it.
