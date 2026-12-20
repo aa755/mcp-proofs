@@ -1,0 +1,16 @@
+/_opam/
+/_deps/
+/_build/
+/_CoqProject
+*.vo
+*.vos
+*.vok
+*.glob
+.*.aux
+.lia.cache
+.nia.cache
+*~
+\#*\#
+.\#*
+.DS_Store
+__pycache__/

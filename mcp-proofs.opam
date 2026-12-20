@@ -1,0 +1,24 @@
+opam-version: "2.0"
+synopsis: "Standalone MCP, Chorus, and Cadence proofs"
+maintainer: "Abhishek Anand <abhishek@category.xyz>"
+authors: ["Abhishek Anand"]
+license: "GPL-3.0-only"
+depends: [
+  "ocaml" {= "5.4.1"}
+  "dune" {= "3.23.0"}
+  "ocamlfind" {= "1.9.8"}
+  "zarith" {= "1.14"}
+  "memprof-limits" {= "0.3.0"}
+  "stdlib-shims" {= "0.3.0"}
+  "ppxlib" {= "0.38.0"}
+  "ppx_optcomp" {= "v0.17.1"}
+  "menhir" {= "20260209"}
+  "re" {= "1.14.0"}
+  "ppx_deriving" {= "6.1.1"}
+  "atdgen" {= "4.2.0"}
+  "atdts" {= "4.2.0"}
+]
+build: [
+  ["python3" "scripts/fetch-deps.py"]
+  ["dune" "build" "--root" "." "@proofs"]
+]

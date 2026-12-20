@@ -1,0 +1,5 @@
+(dirs :standard _deps)
+
+(alias
+ (name proofs)
+ (deps (alias_rec theories/all)))
