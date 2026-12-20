@@ -9,11 +9,22 @@
 > It cannot tell us whether those premises exclude executions we need to cover.
 > **Two known problems concern ACS agreement and MVBA callbacks.**
 
-This is a standalone Rocq model of a **variant** of Cadence. Each validator
-runs Chorus slots alongside Conductor, with explicit packets and local timers.
-The variant moves decryption shares from first-round votes to commit votes and
-requires a quorum of shares for reconstruction. These results do not certify
+This standalone Rocq model runs Chorus slots alongside Conductor at each
+validator, with explicit packets and local timers. Neither version certifies
 the published protocol or a production implementation.
+
+## Which version?
+
+- [`paper-first-round`](https://github.com/aa755/mcp-proofs/tree/paper-first-round)
+  preserves the August 5, 2026 proofs. As in [Figure 8 of the July paper](https://arxiv.org/pdf/2607.02275v2#page=13),
+  validators release shares in their first-round votes at the local deadline.
+  This branch proves conditional safety and finite-observation liveness.
+  Proposal recovery is abstract; **it does not prove hiding**.
+- **`main`** contains the causal-release experiment
+  [started on September 2, 2026](https://github.com/aa755/mcp-proofs/commit/039c7fa5419104c2a0e4179f5293658ff7012b3f).
+  Validators release shares in commit votes, and reconstruction requires
+  `2f+1` distinct shares. The results below, including the symbolic
+  share-exposure theorem, describe this modified protocol.
 
 ## What the theorems say
 
